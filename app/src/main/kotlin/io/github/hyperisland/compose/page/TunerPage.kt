@@ -1,0 +1,765 @@
+package io.github.hyperisland.compose.page
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.backend.EqBandConfiguration
+import io.github.hyperisland.compose.backend.OutputConfiguration
+import io.github.hyperisland.compose.backend.TuningConfiguration
+import io.github.hyperisland.compose.component.GlassOptionPopup
+import io.github.hyperisland.compose.component.PageTabRow
+import io.github.hyperisland.compose.component.PreferenceSwitch
+import io.github.hyperisland.compose.component.SettingsItemMargin
+import io.github.hyperisland.compose.component.SliderResetAction
+import io.github.hyperisland.compose.component.SliderValueInputDialog
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.preference.SliderPreference
+import top.yukonga.miuix.kmp.basic.SliderDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal const val DEFAULT_VOCAL_ENHANCEMENT = 8f
+private const val ALPHA_EPSILON = 0.01f
+
+/** 低音增强的两个分频点：20 - 800 Hz，共 20 档。 */
+private val CUTOFF_FREQS = listOf(
+    20, 30, 40, 50, 60, 70, 80, 90, 100, 120,
+    140, 160, 200, 250, 300, 400, 500, 600, 700, 800,
+)
+
+/** 虚拟低音的源 / 混合频段：20 - 300 Hz，共 20 档。 */
+private val BAND_FREQS = listOf(
+    20, 25, 30, 35, 40, 45, 50, 60, 70, 80,
+    90, 100, 120, 140, 160, 180, 200, 230, 260, 300,
+)
+
+/**
+ * 音效页的可调参数；由 TunerSession 与真实 DAX XML 双向同步，写入后重启生效。
+ *
+ * 所有带输入法的参数：滑动条固定在一个物理范围内，输入法可写入超出该范围的值，
+ * 写入后原样保留，直到用户再次拖动滑动条才被滑动条位置覆盖。
+ */
+internal class OutputTunerState {
+    var dialogueEnhancement by mutableStateOf(false)
+    var bassEnhancement by mutableStateOf(false)
+    var virtualBass by mutableStateOf(false)
+    var surroundEnhancement by mutableStateOf(false)
+    var virtualSurround by mutableStateOf(false)
+    var volumeBoost by mutableStateOf(false)
+    var vocalEnhancement by mutableFloatStateOf(DEFAULT_VOCAL_ENHANCEMENT)
+    var dialogueDucking by mutableFloatStateOf(0f)
+    var bassBoost by mutableFloatStateOf(0f)
+    var bassWidth by mutableFloatStateOf(0f)
+    var bassEnhancerCutoff by mutableFloatStateOf(100f)
+    var bassExtractionCutoff by mutableFloatStateOf(120f)
+    var virtualBassGain by mutableFloatStateOf(0f)
+    var harmonic2 by mutableFloatStateOf(0f)
+    var harmonic3 by mutableFloatStateOf(0f)
+    var harmonic4 by mutableFloatStateOf(0f)
+    var srcBandLow by mutableFloatStateOf(20f)
+    var srcBandHigh by mutableFloatStateOf(120f)
+    var mixBandLow by mutableFloatStateOf(20f)
+    var mixBandHigh by mutableFloatStateOf(120f)
+    var virtualBassMode by mutableIntStateOf(3)
+    var surroundStrength by mutableFloatStateOf(0f)
+    var frontAngle by mutableFloatStateOf(0f)
+    var heightAngle by mutableFloatStateOf(0f)
+    var surroundAngle by mutableFloatStateOf(0f)
+    var maxLoudness by mutableFloatStateOf(0f)
+
+    fun load(output: OutputConfiguration) {
+        dialogueEnhancement = output.dialogueEnhancement
+        bassEnhancement = output.bassEnhancement
+        virtualBass = output.virtualBass
+        surroundEnhancement = output.surroundEnhancement
+        virtualSurround = output.virtualSurround
+        volumeBoost = output.volumeBoost
+        vocalEnhancement = output.vocalEnhancement.toFloat()
+        dialogueDucking = output.dialogueDucking.toFloat()
+        bassBoost = output.bassBoost.toFloat()
+        bassWidth = output.bassWidth.toFloat()
+        bassEnhancerCutoff = output.bassEnhancerCutoff.toFloat()
+        bassExtractionCutoff = output.bassExtractionCutoff.toFloat()
+        virtualBassGain = output.virtualBassGain.toFloat()
+        harmonic2 = output.harmonic2.toFloat()
+        harmonic3 = output.harmonic3.toFloat()
+        harmonic4 = output.harmonic4.toFloat()
+        srcBandLow = output.sourceBandLow.toFloat()
+        srcBandHigh = output.sourceBandHigh.toFloat()
+        mixBandLow = output.mixBandLow.toFloat()
+        mixBandHigh = output.mixBandHigh.toFloat()
+        virtualBassMode = output.virtualBassMode
+        surroundStrength = output.surroundStrength.toFloat()
+        frontAngle = output.frontAngle.toFloat()
+        heightAngle = output.heightAngle.toFloat()
+        surroundAngle = output.surroundAngle.toFloat()
+        maxLoudness = output.maxLoudness.toFloat()
+    }
+
+    fun configuration(eqBands: List<EqBandConfiguration>) = OutputConfiguration(
+        dialogueEnhancement = dialogueEnhancement,
+        vocalEnhancement = vocalEnhancement.toDouble(),
+        dialogueDucking = dialogueDucking.toDouble(),
+        bassEnhancement = bassEnhancement,
+        bassBoost = bassBoost.toDouble(),
+        bassWidth = bassWidth.toDouble(),
+        bassEnhancerCutoff = bassEnhancerCutoff.toDouble(),
+        bassExtractionCutoff = bassExtractionCutoff.toDouble(),
+        virtualBass = virtualBass,
+        virtualBassGain = virtualBassGain.toDouble(),
+        harmonic2 = harmonic2.toDouble(),
+        harmonic3 = harmonic3.toDouble(),
+        harmonic4 = harmonic4.toDouble(),
+        sourceBandLow = srcBandLow.toDouble(),
+        sourceBandHigh = srcBandHigh.toDouble(),
+        mixBandLow = mixBandLow.toDouble(),
+        mixBandHigh = mixBandHigh.toDouble(),
+        virtualBassMode = virtualBassMode,
+        surroundEnhancement = surroundEnhancement,
+        surroundStrength = surroundStrength.toDouble(),
+        virtualSurround = virtualSurround,
+        frontAngle = frontAngle.toDouble(),
+        heightAngle = heightAngle.toDouble(),
+        surroundAngle = surroundAngle.toDouble(),
+        volumeBoost = volumeBoost,
+        maxLoudness = maxLoudness.toDouble(),
+        eqBands = eqBands,
+    )
+
+    fun reset() = load(OutputConfiguration())
+}
+
+internal class TunerState {
+    var outputMode by mutableIntStateOf(0)
+    val speaker = OutputTunerState()
+    val headphone = OutputTunerState()
+    private val current: OutputTunerState
+        get() = if (outputMode == 0) speaker else headphone
+
+    var dialogueEnhancement: Boolean get() = current.dialogueEnhancement; set(v) { current.dialogueEnhancement = v }
+    var bassEnhancement: Boolean get() = current.bassEnhancement; set(v) { current.bassEnhancement = v }
+    var virtualBass: Boolean get() = current.virtualBass; set(v) { current.virtualBass = v }
+    var surroundEnhancement: Boolean get() = current.surroundEnhancement; set(v) { current.surroundEnhancement = v }
+    var virtualSurround: Boolean get() = current.virtualSurround; set(v) { current.virtualSurround = v }
+    var volumeBoost: Boolean get() = current.volumeBoost; set(v) { current.volumeBoost = v }
+    var vocalEnhancement: Float get() = current.vocalEnhancement; set(v) { current.vocalEnhancement = v }
+    var dialogueDucking: Float get() = current.dialogueDucking; set(v) { current.dialogueDucking = v }
+    var bassBoost: Float get() = current.bassBoost; set(v) { current.bassBoost = v }
+    var bassWidth: Float get() = current.bassWidth; set(v) { current.bassWidth = v }
+    var bassEnhancerCutoff: Float get() = current.bassEnhancerCutoff; set(v) { current.bassEnhancerCutoff = v }
+    var bassExtractionCutoff: Float get() = current.bassExtractionCutoff; set(v) { current.bassExtractionCutoff = v }
+    var virtualBassGain: Float get() = current.virtualBassGain; set(v) { current.virtualBassGain = v }
+    var harmonic2: Float get() = current.harmonic2; set(v) { current.harmonic2 = v }
+    var harmonic3: Float get() = current.harmonic3; set(v) { current.harmonic3 = v }
+    var harmonic4: Float get() = current.harmonic4; set(v) { current.harmonic4 = v }
+    var srcBandLow: Float get() = current.srcBandLow; set(v) { current.srcBandLow = v }
+    var srcBandHigh: Float get() = current.srcBandHigh; set(v) { current.srcBandHigh = v }
+    var mixBandLow: Float get() = current.mixBandLow; set(v) { current.mixBandLow = v }
+    var mixBandHigh: Float get() = current.mixBandHigh; set(v) { current.mixBandHigh = v }
+    var virtualBassMode: Int get() = current.virtualBassMode; set(v) { current.virtualBassMode = v }
+    var surroundStrength: Float get() = current.surroundStrength; set(v) { current.surroundStrength = v }
+    var frontAngle: Float get() = current.frontAngle; set(v) { current.frontAngle = v }
+    var heightAngle: Float get() = current.heightAngle; set(v) { current.heightAngle = v }
+    var surroundAngle: Float get() = current.surroundAngle; set(v) { current.surroundAngle = v }
+    var maxLoudness: Float get() = current.maxLoudness; set(v) { current.maxLoudness = v }
+    var resetSignal by mutableIntStateOf(0)
+
+    fun configuration(eqBands: List<EqBandConfiguration>): OutputConfiguration =
+        current.configuration(eqBands)
+
+    fun apply(configuration: TuningConfiguration) {
+        speaker.load(configuration.speaker)
+        headphone.load(configuration.headphone)
+        resetSignal++
+    }
+
+    fun reset() {
+        current.reset()
+        resetSignal++
+    }
+}
+
+@Composable
+internal fun TunerPage(state: TunerState) {
+    PageScaffold(
+        title = "音效调音",
+        largeTitle = "音效调音",
+        bottomContent = {
+            // HyperIsland 的「通知 / Toast」分段控件：这里承载「外放 / 耳机」。
+            PageTabRow(
+                tabs = listOf("外放", "耳机"),
+                selectedIndex = state.outputMode,
+                onSelect = { state.outputMode = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        },
+    ) {
+        item { DialogueSection(state = state) }
+
+        item {
+            TunerGroup(
+                title = "低音增强",
+                summary = "提升低频能量与下潜",
+                checked = state.bassEnhancement,
+                onCheckedChange = { state.bassEnhancement = it },
+            ) {
+                TunerSlider(
+                    title = "低频强度",
+                    value = state.bassBoost,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.bassBoost = it },
+                )
+                TunerSlider(
+                    title = "增强宽度",
+                    value = state.bassWidth,
+                    defaultValue = 0f,
+                    range = 0f..30f,
+                    onValueChange = { state.bassWidth = it },
+                )
+                TunerFrequencyRow(
+                    title = "增强分频点",
+                    options = CUTOFF_FREQS,
+                    value = state.bassEnhancerCutoff,
+                    allowInput = true,
+                    onValueChange = { state.bassEnhancerCutoff = it },
+                )
+                TunerFrequencyRow(
+                    title = "提取分频点",
+                    options = CUTOFF_FREQS,
+                    value = state.bassExtractionCutoff,
+                    allowInput = true,
+                    onValueChange = { state.bassExtractionCutoff = it },
+                )
+            }
+        }
+
+        item {
+            TunerGroup(
+                title = "虚拟低音",
+                summary = "用谐波补出听感上的超低频",
+                checked = state.virtualBass,
+                onCheckedChange = { state.virtualBass = it },
+            ) {
+                TunerSlider(
+                    title = "总强度",
+                    value = state.virtualBassGain,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.virtualBassGain = it },
+                )
+                TunerSlider(
+                    title = "二次谐波",
+                    value = state.harmonic2,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmonic2 = it },
+                )
+                TunerSlider(
+                    title = "三次谐波",
+                    value = state.harmonic3,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmonic3 = it },
+                )
+                TunerSlider(
+                    title = "四次谐波",
+                    value = state.harmonic4,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmonic4 = it },
+                )
+                TunerFrequencyRow(
+                    title = "源频段下限",
+                    options = BAND_FREQS,
+                    value = state.srcBandLow,
+                    allowInput = true,
+                    onValueChange = { state.srcBandLow = it },
+                )
+                TunerFrequencyRow(
+                    title = "源频段上限",
+                    options = BAND_FREQS,
+                    value = state.srcBandHigh,
+                    allowInput = true,
+                    onValueChange = { state.srcBandHigh = it },
+                )
+                TunerFrequencyRow(
+                    title = "混合频段下限",
+                    options = BAND_FREQS,
+                    value = state.mixBandLow,
+                    allowInput = true,
+                    onValueChange = { state.mixBandLow = it },
+                )
+                TunerFrequencyRow(
+                    title = "混合频段上限",
+                    options = BAND_FREQS,
+                    value = state.mixBandHigh,
+                    allowInput = true,
+                    onValueChange = { state.mixBandHigh = it },
+                )
+                if (state.outputMode == 1) {
+                    TunerChoiceRow(
+                        title = "虚拟低音模式",
+                        value = state.virtualBassMode,
+                        options = listOf(0, 1, 2, 3),
+                        onValueChange = { state.virtualBassMode = it },
+                    )
+                }
+            }
+        }
+
+        item {
+            TunerGroup(
+                title = "环绕增强",
+                summary = "强化侧后方声像的包围感",
+                checked = state.surroundEnhancement,
+                onCheckedChange = { state.surroundEnhancement = it },
+            ) {
+                TunerSlider(
+                    title = "环绕强度",
+                    value = state.surroundStrength,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.surroundStrength = it },
+                )
+            }
+        }
+
+        item {
+            TunerGroup(
+                title = "虚拟环绕",
+                summary = "把双声道撑成环绕声场",
+                checked = state.virtualSurround,
+                onCheckedChange = { state.virtualSurround = it },
+            ) {
+                TunerSlider(
+                    title = "前置角度",
+                    value = state.frontAngle,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.frontAngle = it },
+                )
+                TunerSlider(
+                    title = "高度角度",
+                    value = state.heightAngle,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.heightAngle = it },
+                )
+                TunerSlider(
+                    title = "环绕角度",
+                    value = state.surroundAngle,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.surroundAngle = it },
+                )
+            }
+        }
+
+        item {
+            TunerGroup(
+                title = "音量增强",
+                summary = "抬高整体响度上限",
+                checked = state.volumeBoost,
+                onCheckedChange = { state.volumeBoost = it },
+            ) {
+                TunerSlider(
+                    title = "最大响度",
+                    value = state.maxLoudness,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    onValueChange = { state.maxLoudness = it },
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+/**
+ * 一个开关 + 一张子卡片：开关打开时子卡片从开关卡片正下方整张长出来，
+ * 关闭时缩回开关卡片内部，逻辑与「对白增强 / 人声增强」一致。
+ */
+@Composable
+private fun TunerGroup(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    label: String? = title,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        PageCard(label = null) {
+            PreferenceSwitch(
+                title = title,
+                summary = null,
+                icon = null,
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
+        }
+        VocalReveal(visible = checked) { progress ->
+            PageCard(
+                label = label,
+                cornerRadius = 18.dp + 8.dp * (1f - progress),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * 对白增强：开关打开后，人声增强 / 压背景 从开关卡片正下方整张长出来。
+ */
+@Composable
+private fun DialogueSection(state: TunerState) {
+    TunerGroup(
+        title = "对白增强",
+        summary = "开启提高人声存在感",
+        checked = state.dialogueEnhancement,
+        onCheckedChange = { state.dialogueEnhancement = it },
+        label = "对白",
+    ) {
+        TunerSlider(
+            title = "人声增强",
+            value = state.vocalEnhancement,
+            defaultValue = DEFAULT_VOCAL_ENHANCEMENT,
+            range = 0f..12f,
+            onValueChange = { state.vocalEnhancement = it },
+        )
+        TunerSlider(
+            title = "压背景",
+            value = state.dialogueDucking,
+            defaultValue = 0f,
+            range = 0f..12f,
+            onValueChange = { state.dialogueDucking = it },
+        )
+    }
+}
+
+/**
+ * 通用参数行：滑动条固定在 [range]（决定中间 / 两端的滑动手感），
+ * 行尾「数值 + 恢复 + 箭头」；[showInput] 打开时点行呼出数值窗口。
+ *
+ * 输入法范围：非负参数 0..999，负区间参数 -999..999，写入值原样保留；
+ * 用户一拖滑动条，值就被滑动条位置覆盖回 [range] 内。
+ */
+@Composable
+private fun TunerSlider(
+    title: String,
+    value: Float,
+    defaultValue: Float,
+    range: ClosedFloatingPointRange<Float>,
+    showInput: Boolean = true,
+    onValueChange: (Float) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val sliderValue = value.coerceIn(range)
+    val inputRange = if (range.start < 0f) -999f..999f else 0f..999f
+
+    SliderPreference(
+        title = title,
+        value = sliderValue,
+        valueText = null,
+        valueRange = range,
+        steps = (range.endInclusive - range.start).roundToInt() - 1,
+        endActions = {
+            SliderResetAction(
+                valueText = value.roundToInt().toString(),
+                visible = abs(value - defaultValue) > ALPHA_EPSILON,
+                onClick = { onValueChange(defaultValue) },
+            )
+        },
+        hapticEffect = SliderDefaults.SliderHapticEffect.None,
+        insideMargin = SettingsItemMargin,
+        onClick = if (showInput) ({ showDialog = true }) else null,
+        onValueChange = { onValueChange(it.coerceIn(range)) },
+        onValueChangeFinished = {},
+    )
+
+    if (showInput) {
+        TunerValueDialog(
+            show = showDialog,
+            title = title,
+            value = value,
+            inputRange = inputRange,
+            onDismiss = { showDialog = false },
+            onSave = {
+                onValueChange(it)
+                showDialog = false
+            },
+        )
+    }
+}
+
+/** 仅提供固定选项，不弹键盘；当前用于耳机 virtual-bass-mode。 */
+@Composable
+private fun TunerChoiceRow(
+    title: String,
+    value: Int,
+    options: List<Int>,
+    onValueChange: (Int) -> Unit,
+) {
+    val expanded = remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val anchor = rememberGlassPopupAnchor()
+    BasicComponent(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { bounds = it.boundsInWindow() },
+        title = title,
+        endActions = {
+            Row(
+                modifier = Modifier.glassPopupAnchorValue(anchor),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = value.toString(),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+            }
+        },
+        insideMargin = SettingsItemMargin,
+        onClick = { expanded.value = true },
+    )
+    GlassOptionPopup(expanded, bounds, anchor) {
+        options.forEach { option ->
+            GlassPopupItem(
+                text = option.toString(),
+                selected = value == option,
+                onClick = {
+                    expanded.value = false
+                    onValueChange(option)
+                },
+            )
+        }
+    }
+}
+
+/** 频率档位行：点行展开 20 档低频浮层；[allowInput] 时浮层末尾再给一个「手动输入…」。 */
+@Composable
+private fun TunerFrequencyRow(
+    title: String,
+    options: List<Int>,
+    value: Float,
+    allowInput: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    val expanded = remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val anchor = rememberGlassPopupAnchor()
+    var showDialog by remember { mutableStateOf(false) }
+
+    BasicComponent(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { bounds = it.boundsInWindow() },
+        title = title,
+        endActions = {
+            Row(
+                modifier = Modifier.glassPopupAnchorValue(anchor),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${value.roundToInt()} Hz",
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+            }
+        },
+        insideMargin = SettingsItemMargin,
+        onClick = { expanded.value = true },
+    )
+
+    GlassOptionPopup(expanded, bounds, anchor) {
+        options.forEach { hz ->
+            GlassPopupItem(
+                text = "$hz Hz",
+                selected = abs(value - hz) < 0.5f,
+                onClick = {
+                    expanded.value = false
+                    onValueChange(hz.toFloat())
+                },
+            )
+        }
+        if (allowInput) {
+            GlassPopupItem(
+                text = "手动输入…",
+                selected = false,
+                onClick = {
+                    expanded.value = false
+                    showDialog = true
+                },
+            )
+        }
+    }
+
+    if (allowInput) {
+        TunerValueDialog(
+            show = showDialog,
+            title = title,
+            value = value,
+            inputRange = 0f..1200f,
+            onDismiss = { showDialog = false },
+            onSave = {
+                onValueChange(it)
+                showDialog = false
+            },
+        )
+    }
+}
+
+/** 整数数值窗口：开放 [inputRange]，保存时按 1 步进吸附。 */
+@Composable
+private fun TunerValueDialog(
+    show: Boolean,
+    title: String,
+    value: Float,
+    inputRange: ClosedFloatingPointRange<Float>,
+    onDismiss: () -> Unit,
+    onSave: (Float) -> Unit,
+) {
+    SliderValueInputDialog(
+        show = show,
+        title = title,
+        value = value,
+        valueRange = inputRange,
+        steps = (inputRange.endInclusive - inputRange.start).roundToInt() - 1,
+        onDismiss = onDismiss,
+        onSave = onSave,
+    )
+}
+
+/**
+ * 灵动岛式展开：从父卡片正中间的正下方生长。
+ *
+ * 缩放原点固定在子卡片顶边中点，配合上浮位移、由模糊到清晰与大弹簧回弹，
+ * 收起时按相反顺序缩回父卡片内部。
+ */
+@Composable
+private fun VocalReveal(visible: Boolean, content: @Composable (Float) -> Unit) {
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(visible) {
+        progress.animateTo(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = if (visible) {
+                spring(dampingRatio = 0.62f, stiffness = 380f)
+            } else {
+                spring(dampingRatio = 1f, stiffness = 560f)
+            },
+        )
+    }
+    val value = progress.value
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
+            expandFrom = Alignment.Top,
+        ),
+        exit = shrinkVertically(
+            animationSpec = spring(dampingRatio = 1f, stiffness = 560f),
+            shrinkTowards = Alignment.Top,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 16.dp)
+                .graphicsLayer {
+                    val scale = 0.52f + 0.48f * value
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = -22.dp.toPx() * (1f - value)
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    alpha = value.coerceIn(0f, 1f)
+                }
+                .blur((24.dp * (1f - value)).coerceAtLeast(0.dp))
+                .drawBehind {
+                    if (value in 0.01f..0.99f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF8AB6FF).copy(alpha = 0.14f * (1f - value)),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width / 2f, 0f),
+                                radius = size.width * (0.25f + value * 0.75f),
+                            ),
+                        )
+                    }
+                },
+        ) {
+            content(value)
+        }
+    }
+}

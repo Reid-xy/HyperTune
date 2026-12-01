@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android / IDE
+local.properties
+.idea/
+*.iml
+.kotlin/
+.cxx/
+captures/
+.externalNativeBuild/
+.externalNativeBuild.cmake/
+
+# 签名与敏感文件
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# 系统
+.DS_Store
+Thumbs.db
+*.swp
+
+# 其它
+*.apk
+*.ap_
+*.aab

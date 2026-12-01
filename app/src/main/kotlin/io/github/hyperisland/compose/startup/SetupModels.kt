@@ -1,0 +1,254 @@
+package io.github.hyperisland.compose.startup
+
+internal const val DOLBY_CONFIG_PATH = "/vendor/etc/dolby/dax-default.xml"
+internal const val MODULE_CONFIG_PATH =
+    "/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default.xml"
+
+internal enum class SetupCheck(val title: String, val waitingDetail: String) {
+    ROOT("Root 授权", "执行 id -u，只有返回 uid 0 才算授权成功"),
+    DEVICE("检测设备", "仅支持 小米 / Redmi / POCO 设备使用"),
+    CONFIG("检测杜比", "检测设备是否支持杜比全景声"),
+    TIMESTAMP("检测模块冲突", "检测是否存在其他第三方调音"),
+    MANAGER("检测管理器", "检测设备使用的管理器"),
+    MOUNT("挂载兼容", "确认可用的配置挂载方案"),
+}
+
+internal enum class RootManager(
+    val id: String,
+    val displayName: String,
+    val packageName: String?,
+    val strategy: MountStrategy?,
+) {
+    MAGISK("magisk", "Magisk", "com.topjohnwu.magisk", MountStrategy.MAGISK_MAGIC_MOUNT),
+    KERNEL_SU("kernelsu", "KernelSU", "me.weishu.kernelsu", MountStrategy.KERNEL_SU_METAMODULE),
+    KERNEL_SU_NEXT(
+        "kernelsu_next",
+        "KernelSU Next",
+        "com.rifsxd.ksunext",
+        MountStrategy.KERNEL_SU_METAMODULE,
+    ),
+    APATCH("apatch", "APatch", "me.bmax.apatch", MountStrategy.APATCH_SYSTEMLESS),
+    UNKNOWN("unknown", "未知管理器", null, null),
+    ;
+
+    companion object {
+        fun fromId(id: String?): RootManager {
+            val normalized = id?.trim()?.lowercase() ?: return UNKNOWN
+            return entries.firstOrNull { manager ->
+                manager.id == normalized || manager.name.equals(id, ignoreCase = true)
+            } ?: UNKNOWN
+        }
+    }
+}
+
+internal enum class MountStrategy(val id: String, val displayName: String) {
+    MAGISK_MAGIC_MOUNT("magisk_magic_mount", "Magisk Magic Mount · system/vendor"),
+    KERNEL_SU_METAMODULE("kernelsu_metamodule", "KernelSU 元模块 · system/vendor"),
+    APATCH_SYSTEMLESS("apatch_systemless", "APatch systemless · 挂载元模块"),
+    ;
+
+    val moduleTargetPath: String
+        get() = MODULE_CONFIG_PATH
+
+    companion object {
+        fun fromId(id: String?): MountStrategy? = entries.firstOrNull { it.id == id }
+    }
+}
+
+internal enum class MountReadiness {
+    READY,
+    NEEDS_METAMODULE,
+    UNAVAILABLE,
+    UNKNOWN_MANAGER,
+}
+
+internal data class RootManagerProbe(
+    val manager: RootManager,
+    val version: String?,
+)
+
+internal data class MountProbe(
+    val readiness: MountReadiness,
+    val strategy: MountStrategy?,
+    val metaModuleId: String? = null,
+)
+
+internal enum class DolbyProbeState {
+    OK,
+    MISSING,
+    NOT_FILE,
+    UNREADABLE,
+    EMPTY,
+    STAT_ERROR,
+    COMMAND_ERROR,
+}
+
+internal data class DolbyConfigSnapshot(
+    val modifiedEpochSeconds: Long,
+    val sizeBytes: Long,
+    val sha256: String?,
+)
+
+internal data class DolbyConfigProbe(
+    val state: DolbyProbeState,
+    val snapshot: DolbyConfigSnapshot? = null,
+    val errorDetail: String? = null,
+)
+
+internal data class DeviceIdentity(
+    val manufacturer: String,
+    val brand: String,
+    val model: String,
+    val marketName: String,
+    val buildFingerprint: String,
+    val buildDateUtc: Long?,
+    val supported: Boolean,
+)
+
+internal data class DolbyBaseline(
+    val modifiedEpochSeconds: Long,
+    val sizeBytes: Long,
+    val sha256: String?,
+    val buildFingerprint: String,
+) {
+    companion object {
+        fun from(snapshot: DolbyConfigSnapshot, fingerprint: String) = DolbyBaseline(
+            modifiedEpochSeconds = snapshot.modifiedEpochSeconds,
+            sizeBytes = snapshot.sizeBytes,
+            sha256 = snapshot.sha256,
+            buildFingerprint = fingerprint,
+        )
+    }
+}
+
+internal enum class ConfigChangeKind {
+    BASELINE_CREATED,
+    BASELINE_CREATED_AFTER_BUILD,
+    SYSTEM_UPDATED,
+    UNCHANGED,
+    CONTENT_CHANGED,
+    TIMESTAMP_CHANGED,
+    CHANGED_WITHOUT_HASH,
+}
+
+internal data class ConfigChangeAssessment(
+    val kind: ConfigChangeKind,
+    val baselineToSave: DolbyBaseline? = null,
+)
+
+internal object DeviceCompatibility {
+    private val supportedIdentities = setOf("xiaomi", "redmi", "poco")
+
+    fun isSupported(vararg identities: String?): Boolean = identities.any { identity ->
+        identity?.trim()?.lowercase()?.let(supportedIdentities::contains) == true
+    }
+}
+
+internal object DolbyChangeDetector {
+    private const val BUILD_TIME_TOLERANCE_SECONDS = 24L * 60L * 60L
+
+    fun assess(
+        previous: DolbyBaseline?,
+        current: DolbyConfigSnapshot,
+        currentFingerprint: String,
+        buildDateUtc: Long?,
+    ): ConfigChangeAssessment {
+        if (previous == null) {
+            val kind = if (
+                buildDateUtc != null &&
+                current.modifiedEpochSeconds > buildDateUtc + BUILD_TIME_TOLERANCE_SECONDS
+            ) {
+                ConfigChangeKind.BASELINE_CREATED_AFTER_BUILD
+            } else {
+                ConfigChangeKind.BASELINE_CREATED
+            }
+            return ConfigChangeAssessment(
+                kind = kind,
+                baselineToSave = DolbyBaseline.from(current, currentFingerprint),
+            )
+        }
+        if (previous.buildFingerprint != currentFingerprint) {
+            return ConfigChangeAssessment(
+                kind = ConfigChangeKind.SYSTEM_UPDATED,
+                baselineToSave = DolbyBaseline.from(current, currentFingerprint),
+            )
+        }
+
+        val bothHashesAvailable = previous.sha256 != null && current.sha256 != null
+        val hashesMatch = bothHashesAvailable && previous.sha256 == current.sha256
+        val hashesDiffer = bothHashesAvailable && previous.sha256 != current.sha256
+        val metadataMatches = previous.modifiedEpochSeconds == current.modifiedEpochSeconds &&
+            previous.sizeBytes == current.sizeBytes
+
+        val kind = when {
+            hashesDiffer -> ConfigChangeKind.CONTENT_CHANGED
+            hashesMatch && !metadataMatches -> ConfigChangeKind.TIMESTAMP_CHANGED
+            metadataMatches -> ConfigChangeKind.UNCHANGED
+            hashesMatch -> ConfigChangeKind.UNCHANGED
+            else -> ConfigChangeKind.CHANGED_WITHOUT_HASH
+        }
+        return ConfigChangeAssessment(kind)
+    }
+}
+
+internal object RootProbeParser {
+    fun parseDolby(output: String): DolbyConfigProbe {
+        val values = keyValues(output)
+        val state = runCatching { DolbyProbeState.valueOf(values["STATE"].orEmpty()) }
+            .getOrDefault(DolbyProbeState.COMMAND_ERROR)
+        if (state != DolbyProbeState.OK) return DolbyConfigProbe(state)
+
+        val modified = values["MTIME"]?.toLongOrNull()
+        val size = values["SIZE"]?.toLongOrNull()
+        if (modified == null || modified < 0L || size == null || size <= 0L) {
+            return DolbyConfigProbe(DolbyProbeState.STAT_ERROR)
+        }
+        return DolbyConfigProbe(
+            state = DolbyProbeState.OK,
+            snapshot = DolbyConfigSnapshot(
+                modifiedEpochSeconds = modified,
+                sizeBytes = size,
+                sha256 = values["SHA256"]?.takeIf { value ->
+                    value.length == 64 && value.all { it.isHexDigit() }
+                },
+            ),
+        )
+    }
+
+    fun parseManager(output: String): Pair<RootManagerProbe, MountProbe> {
+        val values = keyValues(output)
+        val manager = RootManager.fromId(values["MANAGER"])
+        val managerProbe = RootManagerProbe(
+            manager = manager,
+            version = values["VERSION"]?.take(100)?.takeIf(String::isNotBlank),
+        )
+        val readiness = runCatching { MountReadiness.valueOf(values["MOUNT"].orEmpty()) }
+            .getOrDefault(MountReadiness.UNAVAILABLE)
+        val metaModuleId = values["META"]?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        return managerProbe to MountProbe(
+            readiness = readiness,
+            strategy = manager.strategy,
+            metaModuleId = metaModuleId,
+        )
+    }
+
+    private fun keyValues(output: String): Map<String, String> = buildMap {
+        output.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            val separator = line.indexOf('=')
+            if (separator > 0) {
+                put(line.substring(0, separator), line.substring(separator + 1).trim())
+            }
+        }
+    }
+}
+
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+internal data class SetupReport(
+    val device: DeviceIdentity,
+    val config: DolbyConfigSnapshot,
+    val change: ConfigChangeAssessment,
+    val manager: RootManagerProbe,
+    val mount: MountProbe,
+)
