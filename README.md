@@ -55,6 +55,8 @@ HyperTune 想解决的就是这件事：**把调音的权力交还给用户本�
 | 工具链 | Kotlin + Jetpack Compose + Miuix 组件库 + Gradle，AGP 9.x |
 
 > 关于“用的哪个 AI”：作者在对话中习惯把助手称作 “kimi k3.1 pro”。为忠于原始对话，本实录保留作者当时的称呼；但文档本身描述的是**通用的人机对话式开发方法**，不依赖任何特定模型或产品。
+>
+> 作者：清高的泡泡（GitHub：[Reid-xy](https://github.com/Reid-xy)）
 
 ---
 
