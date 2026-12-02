@@ -4,13 +4,18 @@ internal const val DOLBY_CONFIG_PATH = "/vendor/etc/dolby/dax-default.xml"
 internal const val MODULE_CONFIG_PATH =
     "/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default.xml"
 
-internal enum class SetupCheck(val title: String, val waitingDetail: String) {
-    ROOT("Root 授权", "执行 id -u，只有返回 uid 0 才算授权成功"),
-    DEVICE("检测杜比支持", "检测设备是否具备杜比全景声配置"),
-    CONFIG("检测杜比配置", "定位并校验杜比全景声配置文件"),
-    TIMESTAMP("检测模块冲突", "检测是否存在其他第三方调音"),
-    MANAGER("检测管理器", "检测设备使用的管理器"),
-    MOUNT("挂载兼容", "确认可用的配置挂载方案"),
+internal enum class SetupCheck(
+    val title: String,
+    val waitingDetail: String,
+    val visible: Boolean = true,
+) {
+    ROOT("Root 权限", "需要 root 支持"),
+    DEVICE("检测设备是否拥有杜比", "检测设备是否拥有杜比"),
+    // 以下检查仍在后台执行，但不作为卡片展示给用户。
+    CONFIG("检测杜比配置", "定位并校验杜比全景声配置文件", visible = false),
+    TIMESTAMP("检测模块冲突", "检测是否存在其他第三方调音", visible = false),
+    MANAGER("检测管理器", "检测设备使用的管理器", visible = false),
+    MOUNT("挂载兼容", "确认可用的配置挂载方案", visible = false),
 }
 
 internal enum class RootManager(

@@ -50,21 +50,22 @@ internal class TunerSession(
         profiles = tunerState.profileConfigurations(),
         speakerTuning = tunerState.speakerTuningParameters(eqState.speaker.configuration()),
         headphoneTuning = tunerState.headphoneTuningParameters(eqState.headphone.configuration()),
-        globalUnified = tunerState.globalUnified,
+        speakerUnified = tunerState.speakerUnified,
+        headphoneUnified = tunerState.headphoneUnified,
     )
 
     suspend fun write(rebootAfter: Boolean = false) {
         check(initialized) { "配置尚未加载，不能写入" }
         val written = repository.write(snapshot())
         apply(written)
-        sourceDescription = "HyperTune 工作配置（重启后生效）"
+        sourceDescription = "HyperTune 工作配置（已挂载生效）"
         if (rebootAfter) repository.reboot()
     }
 
     suspend fun restoreOriginal() {
         val restored = repository.restoreOriginal()
         apply(restored)
-        sourceDescription = "原厂备份（重启后恢复）"
+        sourceDescription = "原厂备份（已挂载恢复）"
     }
 
     suspend fun export(includeDevice: Boolean): String = repository.export(snapshot(), includeDevice)

@@ -119,25 +119,42 @@ class DolbyXmlEngineTest {
     }
 
     @Test
-    fun globalUnifiedMirrorsSpeakerSceneToHeadphone() {
+    fun engineWritesUnifiedScenesAsGivenByUi() {
+        // 全局统一由 UI 层保证：开启后所有 profile 的外放/耳机场景写入同一套值，
+        // 引擎只按每一行配置写入，不再自行把耳机镜像成外放。
         val base = DolbyXmlEngine.read(original)
+        val unifiedScene = base.profiles.first().speaker.copy(vocalEnhancement = 11.0)
         val config = base.copy(
             profiles = base.profiles.map { profile ->
-                profile.copy(
-                    speaker = profile.speaker.copy(vocalEnhancement = 11.0),
-                    headphone = profile.headphone.copy(vocalEnhancement = 22.0),
-                )
+                profile.copy(speaker = unifiedScene, headphone = unifiedScene)
             },
-            globalUnified = true,
+            speakerUnified = true,
+            headphoneUnified = true,
         )
         val root = parse(DolbyXmlEngine.apply(original, config)).documentElement
         root.elements("profile").forEach { profile ->
             val speaker = profile.child("data").child("endpoint_type", "speaker")
             val headphone = profile.child("data").child("endpoint_type", "headphone")
             assertEquals("11", speaker.child("dialog-enhancer-amount").attribute("value"))
-            // 全局统一：耳机沿用扬声器场景参数。
             assertEquals("11", headphone.child("dialog-enhancer-amount").attribute("value"))
         }
+    }
+
+    @Test
+    fun writesVirtualBassFoundationParametersInsteadOfZeroingThem() {
+        val base = DolbyXmlEngine.read(original)
+        val tuning = base.speakerTuning.copy(
+            harmgainBase = 12.0, harmgain2 = -30.0, harmgain3 = 40.0, harmgain4 = 5.0,
+            rolloffGain = -20.0, blendLinearGain = 33.0,
+            mixFrequencyLow = 60.0, mixFrequencyHigh = 700.0,
+        )
+        val result = DolbyXmlEngine.apply(original, base.copy(speakerTuning = tuning))
+        val data = parse(result).documentElement.elements("tuning")
+            .first { it.attribute("endpoint_type") == "speaker" }.child("data")
+        assertEquals("12,-30,40,5", data.child("virtual-bass-harmgains").attribute("value"))
+        assertEquals("-20", data.child("virtual-bass-rolloff-gain").attribute("value"))
+        assertEquals("33", data.child("virtual-bass-blend-linear-gain").attribute("value"))
+        assertEquals("60,700", data.child("virtual-bass-mix-frequency").attribute("value"))
     }
 
     @Test

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.hyperisland.compose.backend.BackupRestoreSheet
-import io.github.hyperisland.compose.backend.BackendLoadingGate
 import io.github.hyperisland.compose.backend.LocalTunerSession
 import io.github.hyperisland.compose.backend.TunerSession
 import io.github.hyperisland.compose.component.BarBackdropContent
@@ -58,11 +57,8 @@ internal fun TunerApp(store: SetupStore, onExit: () -> Unit) {
         TunerSession(context, store, tunerState, eqState)
     }
     var showBackupRestore by remember { mutableStateOf(false) }
+    // 配置读取改为后台静默进行，不再显示整屏「读取杜比配置」首屏。
     LaunchedEffect(session) { session.initialize() }
-    if (!session.initialized) {
-        BackendLoadingGate(session = session, onExit = onExit)
-        return
-    }
     val items = remember {
         listOf(
             NavigationItem(icon = MiuixIcons.Music, label = "均衡器"),
@@ -97,6 +93,8 @@ internal fun TunerApp(store: SetupStore, onExit: () -> Unit) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
+                        // 移除左右滑动切页，仅通过底栏 tab 点击切换
+                        userScrollEnabled = false,
                         flingBehavior = PagerDefaults.flingBehavior(
                             state = pagerState,
                             snapAnimationSpec = pagerSpring,

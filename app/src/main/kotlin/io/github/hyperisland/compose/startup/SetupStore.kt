@@ -13,8 +13,7 @@ internal class SetupStore(context: Context) {
     val isSetupComplete: Boolean
         get() = prefs.getInt(KEY_SCHEMA, 0) == SCHEMA_VERSION &&
             prefs.getBoolean(KEY_COMPLETED, false) &&
-            selectedRootManager() != RootManager.UNKNOWN &&
-            selectedMountStrategy() != null
+            !dolbyConfigPath().isNullOrBlank()
 
     fun assessAndStore(
         snapshot: DolbyConfigSnapshot,
@@ -32,15 +31,12 @@ internal class SetupStore(context: Context) {
     }
 
     fun markCompleted(report: SetupReport) {
-        val strategy = requireNotNull(report.mount.strategy)
-        require(report.mount.readiness == MountReadiness.READY)
-        require(report.manager.manager != RootManager.UNKNOWN)
+        // 自实现挂载不再依赖任何 Root 管理器的能力，只记录完成状态与真实配置路径。
         prefs.edit()
             .putInt(KEY_SCHEMA, SCHEMA_VERSION)
             .putBoolean(KEY_COMPLETED, true)
             .putString(KEY_MANAGER, report.manager.manager.id)
             .putString(KEY_MANAGER_VERSION, report.manager.version.orEmpty())
-            .putString(KEY_MOUNT_STRATEGY, strategy.id)
             .putString(KEY_CONFIG_PATH, report.configPath)
             .apply()
     }

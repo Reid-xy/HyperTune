@@ -66,10 +66,21 @@ class TuningConfigJsonTest {
     }
 
     @Test
-    fun preservesGlobalUnifiedFlag() {
-        val unified = configuration.copy(globalUnified = true)
+    fun preservesUnifiedFlagsAndVirtualBassFields() {
+        val unified = configuration.copy(
+            speakerUnified = true,
+            headphoneUnified = true,
+            speakerTuning = configuration.speakerTuning.copy(
+                harmgainBase = 12.0, harmgain2 = -30.0, harmgain3 = 40.0, harmgain4 = 5.0,
+                rolloffGain = -20.0, blendLinearGain = 33.0,
+                mixFrequencyLow = 60.0, mixFrequencyHigh = 700.0,
+            ),
+        )
         val restored = TuningConfigJson.import(TuningConfigJson.export(unified))
-        assertTrue(restored.globalUnified)
+        assertTrue(restored.speakerUnified)
+        assertTrue(restored.headphoneUnified)
+        assertEquals(12.0, restored.speakerTuning.harmgainBase, 0.0)
+        assertEquals(700.0, restored.speakerTuning.mixFrequencyHigh, 0.0)
     }
 
     @Test

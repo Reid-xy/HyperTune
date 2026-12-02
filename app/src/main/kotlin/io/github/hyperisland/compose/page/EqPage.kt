@@ -141,11 +141,9 @@ internal class EqState {
     fun configuration(): List<EqBandConfiguration> = current.configuration()
 
     fun apply(configuration: TuningConfiguration) {
+        // 均衡器保持外放 / 耳机各自独立，场景层的全局统一不影响 EQ。
         speaker.load(configuration.speakerTuning.eqBands)
-        headphone.load(
-            if (configuration.globalUnified) configuration.speakerTuning.eqBands
-            else configuration.headphoneTuning.eqBands,
-        )
+        headphone.load(configuration.headphoneTuning.eqBands)
     }
 
     /** 重置范围跟随声道选择：双耳全清，单耳只清当前声道。 */

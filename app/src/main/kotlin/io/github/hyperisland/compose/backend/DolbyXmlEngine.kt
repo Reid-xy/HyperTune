@@ -29,13 +29,9 @@ internal object DolbyXmlEngine {
     private val protectedTuningValues = setOf(
         "output-mode",
         "audio-optimizer-bands",
-        // 虚拟低音地基参数：旧版会被 neutralizeValue 归零，导致 UI 滑块在谐波全零的地基上调，
-        // 效果明显偏弱。这里保留原厂值，让其与其它音效参数一样正常参与处理。
-        "virtual-bass-harmgains",
+        // 以下虚拟低音地基参数现已在 UI 中开放调节，writeTuning 会显式写入，不再归入保护集。
+        // hybgains / slope-gain 暂不开放，保留原厂值避免被归零。
         "virtual-bass-hybgains",
-        "virtual-bass-mix-frequency",
-        "virtual-bass-rolloff-gain",
-        "virtual-bass-blend-linear-gain",
         "virtual-bass-slope-gain",
     )
 
@@ -102,7 +98,8 @@ internal object DolbyXmlEngine {
         root.descendants("band_ieq").forEach { it.setAttribute("target", "0") }
         root.descendants("band_geq").forEach { it.setAttribute("gain", "0") }
 
-        val unified = configuration.globalUnified
+        // 全局统一由 UI 层保证：开启时所有 profile 的对应场景写入同一套值，
+        // 因此这里始终按 profile id 精确写各自的场景，无需在引擎里做外放/耳机合并。
         xmlProfiles.forEach { xmlProfile ->
             val data = xmlProfile.child("data") ?: return@forEach
             // 按 id 精确匹配目标场景；导入配置缺少该场景时回退到第一个，避免留下旧值。
@@ -112,17 +109,15 @@ internal object DolbyXmlEngine {
             data.children("endpoint_type").forEach { endpoint ->
                 when (endpoint.attr("id")) {
                     "speaker" -> writeScene(endpoint, scene.speaker)
-                    "headphone" -> writeScene(endpoint, if (unified) scene.speaker else scene.headphone)
+                    "headphone" -> writeScene(endpoint, scene.headphone)
                     else -> neutralizeEndpoint(endpoint)
                 }
             }
         }
 
-        // tuning 与场景无关：同一套参数写入所有同类型 tuning。
+        // tuning 与场景无关：外放、耳机各一套参数写入所有同类型 tuning。
         val speakerBass = configuration.profiles.any { it.speaker.bassEnhancement }
-        val headphoneBass = configuration.profiles.any {
-            (if (unified) it.speaker else it.headphone).bassEnhancement
-        }
+        val headphoneBass = configuration.profiles.any { it.headphone.bassEnhancement }
         tunings.forEach { tuning ->
             when (tuning.attr("endpoint_type")) {
                 "speaker" -> writeTuning(
@@ -130,8 +125,7 @@ internal object DolbyXmlEngine {
                     isSpeaker = true, bassEnabled = speakerBass,
                 )
                 "headphone" -> writeTuning(
-                    document, tuning,
-                    if (unified) configuration.speakerTuning else configuration.headphoneTuning,
+                    document, tuning, configuration.headphoneTuning,
                     isSpeaker = false, bassEnabled = headphoneBass,
                 )
                 else -> neutralizeTuning(document, tuning)
@@ -174,6 +168,8 @@ internal object DolbyXmlEngine {
         val mix = data?.child("virtual-bass-mix-freqs")
         val mode = data?.child("virtual-bass-mode")?.numberAttr("value")?.toInt()?.coerceIn(0, 3) ?: 3
         val bands = data?.child("audio-optimizer-bands")?.children("band_optimizer").orEmpty()
+        val harmgains = data?.child("virtual-bass-harmgains")?.valueList() ?: emptyList()
+        val mixFreq = data?.child("virtual-bass-mix-frequency")?.valueList() ?: emptyList()
         return TuningParameters(
             bassBoost = value("bass-enhancer-boost"),
             bassWidth = value("bass-enhancer-width"),
@@ -183,6 +179,14 @@ internal object DolbyXmlEngine {
             harmonic2 = subgains?.numberAttr("harmonic_2") ?: 0.0,
             harmonic3 = subgains?.numberAttr("harmonic_3") ?: 0.0,
             harmonic4 = subgains?.numberAttr("harmonic_4") ?: 0.0,
+            harmgainBase = harmgains.getOrNull(0) ?: 0.0,
+            harmgain2 = harmgains.getOrNull(1) ?: 0.0,
+            harmgain3 = harmgains.getOrNull(2) ?: 0.0,
+            harmgain4 = harmgains.getOrNull(3) ?: 0.0,
+            rolloffGain = value("virtual-bass-rolloff-gain"),
+            blendLinearGain = value("virtual-bass-blend-linear-gain"),
+            mixFrequencyLow = mixFreq.getOrNull(0) ?: 20.0,
+            mixFrequencyHigh = mixFreq.getOrNull(1) ?: 680.0,
             sourceBandLow = source?.numberAttr("frequency_low") ?: 20.0,
             sourceBandHigh = source?.numberAttr("frequency_high") ?: 120.0,
             mixBandLow = mix?.numberAttr("frequency_low") ?: 20.0,
@@ -272,6 +276,18 @@ internal object DolbyXmlEngine {
                     element.setAttribute("harmonic_3", number(parameters.harmonic3))
                     element.setAttribute("harmonic_4", number(parameters.harmonic4))
                 }
+                "virtual-bass-harmgains" -> element.value(
+                    listOf(
+                        parameters.harmgainBase, parameters.harmgain2,
+                        parameters.harmgain3, parameters.harmgain4,
+                    ).joinToString(",") { number(it) },
+                )
+                "virtual-bass-rolloff-gain" -> element.value(parameters.rolloffGain)
+                "virtual-bass-blend-linear-gain" -> element.value(parameters.blendLinearGain)
+                "virtual-bass-mix-frequency" -> element.value(
+                    listOf(parameters.mixFrequencyLow, parameters.mixFrequencyHigh)
+                        .joinToString(",") { number(it) },
+                )
                 "virtualizer-front-speaker-angle" -> element.value(parameters.frontAngle)
                 "virtualizer-height-speaker-angle" -> element.value(parameters.heightAngle)
                 "virtualizer-surround-speaker-angle" -> element.value(parameters.surroundAngle)
@@ -369,8 +385,13 @@ internal object DolbyXmlEngine {
     private fun Element.value(value: Boolean) = setAttribute("value", if (value) "true" else "false")
     private fun Element.value(value: Int) = setAttribute("value", value.toString())
     private fun Element.value(value: Double) = setAttribute("value", number(value))
+    private fun Element.value(value: String) = setAttribute("value", value)
     private fun Element.attr(name: String): String = getAttribute(name)
     private fun Element.numberAttr(name: String): Double = getAttribute(name).toDoubleOrNull() ?: 0.0
+    /** 读取逗号分隔的 value 列表，例如 harmgains="32,104,32,-48"。 */
+    private fun Element.valueList(): List<Double> = getAttribute("value")
+        .split(',')
+        .mapNotNull { it.trim().toDoubleOrNull() }
     private fun Element.booleanAttr(name: String): Boolean {
         val value = getAttribute(name).trim()
         return value.equals("true", true) || value == "1"

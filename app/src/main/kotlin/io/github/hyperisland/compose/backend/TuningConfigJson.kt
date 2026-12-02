@@ -8,7 +8,8 @@ internal object TuningConfigJson {
     fun export(configuration: TuningConfiguration, device: DeviceMetadata? = null): String {
         val root = JSONObject()
             .put("type", "HyperTune audio parameters")
-            .put("global_unified", configuration.globalUnified)
+            .put("speaker_unified", configuration.speakerUnified)
+            .put("headphone_unified", configuration.headphoneUnified)
             .put("profiles", JSONArray().apply {
                 configuration.profiles.forEach { profile ->
                     put(JSONObject()
@@ -53,7 +54,8 @@ internal object TuningConfigJson {
             profiles = profiles,
             speakerTuning = readTuning(root.getJSONObject("speaker_tuning")),
             headphoneTuning = readTuning(root.getJSONObject("headphone_tuning")),
-            globalUnified = root.optBoolean("global_unified", false),
+            speakerUnified = root.optBoolean("speaker_unified", false),
+            headphoneUnified = root.optBoolean("headphone_unified", false),
         )
     }
 
@@ -98,6 +100,9 @@ internal object TuningConfigJson {
 
     private fun readTuning(json: JSONObject): TuningParameters {
         fun number(key: String): Double = json.getDouble(key)
+        // 新增的虚拟低音地基参数用 optDouble 兼容旧版本配置
+        fun optional(key: String, fallback: Double): Double =
+            if (json.has(key)) json.getDouble(key) else fallback
         val bandsJson = json.getJSONArray("audio_optimizer")
         require(bandsJson.length() == 10) { "分享配置必须恰好包含 10 个 EQ 频段" }
         val bands = (0 until bandsJson.length()).map { index ->
@@ -117,6 +122,14 @@ internal object TuningConfigJson {
             harmonic2 = number("harmonic_2"),
             harmonic3 = number("harmonic_3"),
             harmonic4 = number("harmonic_4"),
+            harmgainBase = optional("harmgain_base", 0.0),
+            harmgain2 = optional("harmgain_2", 0.0),
+            harmgain3 = optional("harmgain_3", 0.0),
+            harmgain4 = optional("harmgain_4", 0.0),
+            rolloffGain = optional("rolloff_gain", 0.0),
+            blendLinearGain = optional("blend_linear_gain", 0.0),
+            mixFrequencyLow = optional("mix_frequency_low", 20.0),
+            mixFrequencyHigh = optional("mix_frequency_high", 680.0),
             sourceBandLow = number("source_band_low"),
             sourceBandHigh = number("source_band_high"),
             mixBandLow = number("mix_band_low"),
@@ -154,6 +167,14 @@ internal object TuningConfigJson {
         "harmonic_2" to TuningParameters::harmonic2,
         "harmonic_3" to TuningParameters::harmonic3,
         "harmonic_4" to TuningParameters::harmonic4,
+        "harmgain_base" to TuningParameters::harmgainBase,
+        "harmgain_2" to TuningParameters::harmgain2,
+        "harmgain_3" to TuningParameters::harmgain3,
+        "harmgain_4" to TuningParameters::harmgain4,
+        "rolloff_gain" to TuningParameters::rolloffGain,
+        "blend_linear_gain" to TuningParameters::blendLinearGain,
+        "mix_frequency_low" to TuningParameters::mixFrequencyLow,
+        "mix_frequency_high" to TuningParameters::mixFrequencyHigh,
         "source_band_low" to TuningParameters::sourceBandLow,
         "source_band_high" to TuningParameters::sourceBandHigh,
         "mix_band_low" to TuningParameters::mixBandLow,

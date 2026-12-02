@@ -126,20 +126,37 @@ internal class SetupInspector(
         const val COMMAND_TIMEOUT_MILLIS = 12_000L
 
         val DOLBY_PROBE_COMMAND = """
+            # 两个独立条件同时检测：
+            #   1) 常见系统根目录下是否存在 dolby 文件夹（DOLBYDIR）
+            #   2) 任意 .xml 是否含 device_data + format_version + tool_version + preset name="detailed"
+            # 命中结构正确的 xml 即作为可用配置；不限定文件名、不限定具体目录。
             FOUND=
-            for DIR in /vendor/etc/dolby /system/vendor/etc/dolby /vendor/etc /system/vendor/etc /odm/etc/dolby /odm/etc; do
-              [ -d "${'$'}DIR" ] || continue
-              for FILE in "${'$'}DIR"/*.xml; do
-                [ -f "${'$'}FILE" ] || continue
-                grep -q '<device_data' "${'$'}FILE" 2>/dev/null || continue
-                grep -q '<format_version' "${'$'}FILE" 2>/dev/null || continue
-                FOUND="${'$'}FILE"
-                break
+            DOLBYDIR=
+            for ROOT in /vendor /system/vendor /odm /system/odm /system/etc /vendor/etc /product /system/product; do
+              [ -d "${'$'}ROOT" ] || continue
+              if [ -z "${'$'}DOLBYDIR" ]; then
+                DOLBYDIR=${'$'}(find "${'$'}ROOT" -maxdepth 6 -type d -iname 'dolby' 2>/dev/null | head -n 1)
+              fi
+            done
+            # 先扫 dolby 目录，再扫这些根目录下全部 xml
+            for FILE in ${'$'}(
+              { [ -n "${'$'}DOLBYDIR" ] && find "${'$'}DOLBYDIR" -type f -iname '*.xml' 2>/dev/null; } || true
+              for ROOT in /vendor/etc /system/vendor/etc /odm/etc /vendor /system/vendor /odm /system/etc /product/etc; do
+                [ -d "${'$'}ROOT" ] || continue
+                find "${'$'}ROOT" -maxdepth 6 -type f -iname '*.xml' 2>/dev/null
               done
-              [ -n "${'$'}FOUND" ] && break
+            ); do
+              [ -f "${'$'}FILE" ] || continue
+              grep -q '<device_data' "${'$'}FILE" 2>/dev/null || continue
+              grep -q '<format_version' "${'$'}FILE" 2>/dev/null || continue
+              grep -q '<tool_version' "${'$'}FILE" 2>/dev/null || continue
+              grep -q 'name="detailed"' "${'$'}FILE" 2>/dev/null || continue
+              FOUND="${'$'}FILE"
+              break
             done
             if [ -z "${'$'}FOUND" ]; then
               echo STATE=MISSING
+              echo DOLBYDIR=${'$'}DOLBYDIR
               exit 0
             fi
             if [ ! -r "${'$'}FOUND" ]; then
@@ -158,7 +175,7 @@ internal class SetupInspector(
             fi
             SHA256=${'$'}(sha256sum "${'$'}FOUND" 2>/dev/null)
             SHA256=${'$'}{SHA256%% *}
-            printf 'STATE=OK\nPATH=%s\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' "${'$'}FOUND" "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
+            printf 'STATE=OK\nPATH=%s\nDOLBYDIR=%s\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' "${'$'}FOUND" "${'$'}DOLBYDIR" "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
         """.trimIndent()
 
         val MANAGER_PROBE_COMMAND = """

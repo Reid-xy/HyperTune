@@ -127,9 +127,7 @@ internal fun StartupGate(
                     stop(
                         SetupCheck.DEVICE,
                         "此设备无法使用 HyperTune",
-                        "未在 /vendor/etc/ 或 /system/vendor/ 下检测到杜比全景声配置文件" +
-                            "（含 device_data 的 dax XML）。本应用仅适用于内置杜比全景声的安卓设备，" +
-                            "已停止初始设置，不会修改系统。",
+                        "未检测到杜比全景声配置。HyperTune 仅适用于内置杜比全景声的安卓设备。",
                     )
                     return@launch
                 }
@@ -158,50 +156,12 @@ internal fun StartupGate(
                     changeDetail,
                 )
 
+                // 挂载改为自实现 bind mount，不再依赖任何 Root 管理器或元模块。
+                // 这里仍后台读取管理器信息用于展示，但无论结果如何都不阻断进入。
                 currentCheck = SetupCheck.MANAGER
-                update(SetupCheck.MANAGER, PresentationState.RUNNING, "正在识别管理器与版本")
                 val (manager, mount) = inspector.inspectRootEnvironment()
-                if (manager.manager == RootManager.UNKNOWN) {
-                    stop(
-                        SetupCheck.MANAGER,
-                        "无法识别 Root 管理器",
-                        "已经获得 Root，但无法安全确定挂载方式。请使用 Magisk、KernelSU / Next 或 APatch，" +
-                            "并确认管理器安装完整后重新检查。",
-                    )
-                    return@launch
-                }
-                update(
-                    SetupCheck.MANAGER,
-                    PresentationState.PASSED,
-                    managerDisplay(manager),
-                )
-
-                currentCheck = SetupCheck.MOUNT
-                update(SetupCheck.MOUNT, PresentationState.RUNNING, "正在确认 systemless 挂载能力")
-                when (mount.readiness) {
-                    MountReadiness.READY -> update(
-                        SetupCheck.MOUNT,
-                        PresentationState.PASSED,
-                        mountDisplay(mount),
-                    )
-                    MountReadiness.NEEDS_METAMODULE -> {
-                        stop(
-                            SetupCheck.MOUNT,
-                            "缺少 Root 挂载元模块",
-                            "当前 KernelSU / APatch 需要已启用的挂载元模块。请安装并启用 meta-overlayfs、" +
-                                "Magic Mount 或兼容实现，重启后重新检查。现在不会创建模块或执行挂载。",
-                        )
-                        return@launch
-                    }
-                    else -> {
-                        stop(
-                            SetupCheck.MOUNT,
-                            "挂载环境不完整",
-                            "Root 已授权，但未确认可用的模块挂载目录或实现。请在 Root 管理器中修复模块功能后重试。",
-                        )
-                        return@launch
-                    }
-                }
+                update(SetupCheck.MANAGER, PresentationState.PASSED, managerDisplay(manager))
+                update(SetupCheck.MOUNT, PresentationState.PASSED, "自主挂载")
 
                 val result = SetupReport(device, snapshot, assessment, manager, mount, configPath)
                 report = result
@@ -262,13 +222,11 @@ internal fun StartupGate(
                         onExit = onExit,
                     )
                     SetupScreen.SUCCESS -> report?.let { result ->
-                        SuccessContent(
-                            report = result,
-                            onEnter = {
+                        HyperCeilerWelcome(
+                            onNext = {
                                 store.markCompleted(result)
                                 onEntered()
                             },
-                            onExit = onExit,
                         )
                     }
                 }
@@ -311,29 +269,11 @@ private fun ColumnScope.WelcomeContent(onStart: () -> Unit, onExit: () -> Unit) 
         HyperTuneIcon(Modifier.size(112.dp))
         Spacer(Modifier.height(24.dp))
         Text("欢迎使用 HyperTune", fontSize = 32.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "进入调音界面前，需要完成 Root、设备与杜比配置检查。",
-            modifier = Modifier.widthIn(max = 420.dp),
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            lineHeight = 22.sp,
-        )
         Spacer(Modifier.height(28.dp))
         PageCard {
-            RequirementRow("Root 权限", "由用户明确授权；拒绝或超时都不会进入主界面")
-            RequirementRow("设备与杜比配置", "非支持设备或缺少 dax-default.xml 时无法使用")
-            RequirementRow("Root 挂载适配", "区分 Magisk、KernelSU / Next 与 APatch")
+            RequirementRow("Root 权限", "需要 root 支持")
+            RequirementRow("杜比设置", "未拥有杜比全景声设备安卓设备无法使用")
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "本阶段只读取信息：不写入配置、不挂载分区、不重启设备。",
-            modifier = Modifier.padding(horizontal = 8.dp),
-            color = MiuixTheme.colorScheme.primary,
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            textAlign = TextAlign.Center,
-        )
         Spacer(Modifier.height(24.dp))
     }
     PrimaryButton("开始初始设置", onStart, Modifier.fillMaxWidth())
@@ -364,23 +304,25 @@ private fun ColumnScope.ChecksContent(
     onExit: () -> Unit,
 ) {
     Text(
-        text = failure?.title ?: if (checking) "正在检查运行环境" else "确认 Root 并检查环境",
+        text = failure?.title ?: if (checking) "正在检测" else "检测是否兼容设备",
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
         fontSize = 28.sp,
         lineHeight = 34.sp,
         fontWeight = FontWeight.Bold,
     )
-    Text(
-        text = if (checking) "检查会按顺序进行，请留意 Root 管理器弹窗。" else "所有必需项通过后才会开放调音界面",
-        modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        lineHeight = 20.sp,
-    )
+    if (checking) {
+        Text(
+            text = "检测会按顺序进行，请留意 Root 管理器弹窗。",
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            lineHeight = 20.sp,
+        )
+    }
     LazyColumn(
         modifier = Modifier.weight(1f).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(SetupCheck.entries, key = { it.name }) { check ->
+        items(SetupCheck.entries.filter { it.visible }, key = { it.name }) { check ->
             val presentation = presentations.getValue(check)
             SetupCheckCard(check, presentation)
         }
@@ -451,58 +393,6 @@ private fun SetupCheckCard(check: SetupCheck, presentation: CheckPresentation) {
     }
 }
 
-@Composable
-private fun ColumnScope.SuccessContent(report: SetupReport, onEnter: () -> Unit, onExit: () -> Unit) {
-    Column(
-        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(34.dp))
-        Icon(
-            MiuixIcons.Ok,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(76.dp),
-        )
-        Spacer(Modifier.height(20.dp))
-        Text("环境检查通过", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "已确认后续写入配置所需的设备与挂载适配信息。",
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        PageCard {
-            InfoRow(value = report.device.marketName, label = "设备")
-            InfoRow(value = managerDisplay(report.manager), label = "Root 管理器")
-            InfoRow(value = mountDisplay(report.mount), label = "挂载适配")
-            InfoRow(value = MODULE_CONFIG_PATH, label = "后续模块目标")
-            InfoRow(
-                value = configChangeMessage(report.change.kind, report.config),
-                label = "配置基线",
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Icon(
-            MiuixIcons.Lock,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "目前仍未写入配置或执行挂载。每次冷启动都会复查；Root 被撤销或文件被删除时会重新停在这里。",
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            fontSize = 12.sp,
-            lineHeight = 19.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(20.dp))
-    }
-    PrimaryButton("进入 HyperTune", onEnter, Modifier.fillMaxWidth())
-    AppActionTextButton("暂不进入并退出", onExit, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp))
-}
 
 @Composable
 private fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

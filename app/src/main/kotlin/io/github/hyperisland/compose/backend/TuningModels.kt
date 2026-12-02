@@ -53,6 +53,15 @@ internal data class TuningParameters(
     val harmonic2: Double = 0.0,
     val harmonic3: Double = 0.0,
     val harmonic4: Double = 0.0,
+    // harmgains 谐波增益的四个分量（与 subgains 的 harmonic_2/3/4 是不同参数）
+    val harmgainBase: Double = 0.0,
+    val harmgain2: Double = 0.0,
+    val harmgain3: Double = 0.0,
+    val harmgain4: Double = 0.0,
+    val rolloffGain: Double = 0.0,
+    val blendLinearGain: Double = 0.0,
+    val mixFrequencyLow: Double = 20.0,
+    val mixFrequencyHigh: Double = 680.0,
     val sourceBandLow: Double = 20.0,
     val sourceBandHigh: Double = 120.0,
     val mixBandLow: Double = 20.0,
@@ -73,6 +82,8 @@ internal data class TuningParameters(
         val scalars = listOf(
             bassBoost, bassWidth, bassEnhancerCutoff, bassExtractionCutoff,
             virtualBassGain, harmonic2, harmonic3, harmonic4,
+            harmgainBase, harmgain2, harmgain3, harmgain4,
+            rolloffGain, blendLinearGain, mixFrequencyLow, mixFrequencyHigh,
             sourceBandLow, sourceBandHigh, mixBandLow, mixBandHigh,
             frontAngle, heightAngle, surroundAngle,
         )
@@ -93,13 +104,16 @@ internal data class ProfileConfiguration(
 
 /**
  * @property profiles 设备实际存在的场景，按 XML 顺序；读写按 id 精确匹配。
- * @property globalUnified 外放 / 耳机全局统一：为真时耳机参数与扬声器一致。
+ * @property speakerUnified 外放全局统一：为真时外放的所有场景共用一套配置。
+ * @property headphoneUnified 耳机全局统一：为真时耳机的所有场景共用一套配置。
+ * 两个开关互相独立，分别作用于各自输出模式内的全部 profile。
  */
 internal data class TuningConfiguration(
     val profiles: List<ProfileConfiguration>,
     val speakerTuning: TuningParameters,
     val headphoneTuning: TuningParameters,
-    val globalUnified: Boolean = false,
+    val speakerUnified: Boolean = false,
+    val headphoneUnified: Boolean = false,
 ) {
     init {
         require(profiles.isNotEmpty()) { "TuningConfiguration 至少需要一个 Profile" }

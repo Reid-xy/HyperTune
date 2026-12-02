@@ -12,15 +12,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -58,6 +54,7 @@ import io.github.hyperisland.compose.backend.ProfileConfiguration
 import io.github.hyperisland.compose.backend.SceneParameters
 import io.github.hyperisland.compose.backend.TuningConfiguration
 import io.github.hyperisland.compose.backend.TuningParameters
+import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.GlassOptionPopup
 import io.github.hyperisland.compose.component.PageTabRow
 import io.github.hyperisland.compose.component.PreferenceSwitch
@@ -65,6 +62,7 @@ import io.github.hyperisland.compose.component.SettingsItemMargin
 import io.github.hyperisland.compose.component.SliderResetAction
 import io.github.hyperisland.compose.component.SliderValueInputDialog
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -151,6 +149,14 @@ internal class TuningTunerState {
     var harmonic2 by mutableFloatStateOf(0f)
     var harmonic3 by mutableFloatStateOf(0f)
     var harmonic4 by mutableFloatStateOf(0f)
+    var harmgainBase by mutableFloatStateOf(0f)
+    var harmgain2 by mutableFloatStateOf(0f)
+    var harmgain3 by mutableFloatStateOf(0f)
+    var harmgain4 by mutableFloatStateOf(0f)
+    var rolloffGain by mutableFloatStateOf(0f)
+    var blendLinearGain by mutableFloatStateOf(0f)
+    var mixFrequencyLow by mutableFloatStateOf(20f)
+    var mixFrequencyHigh by mutableFloatStateOf(680f)
     var srcBandLow by mutableFloatStateOf(20f)
     var srcBandHigh by mutableFloatStateOf(120f)
     var mixBandLow by mutableFloatStateOf(20f)
@@ -169,6 +175,14 @@ internal class TuningTunerState {
         harmonic2 = tuning.harmonic2.toFloat()
         harmonic3 = tuning.harmonic3.toFloat()
         harmonic4 = tuning.harmonic4.toFloat()
+        harmgainBase = tuning.harmgainBase.toFloat()
+        harmgain2 = tuning.harmgain2.toFloat()
+        harmgain3 = tuning.harmgain3.toFloat()
+        harmgain4 = tuning.harmgain4.toFloat()
+        rolloffGain = tuning.rolloffGain.toFloat()
+        blendLinearGain = tuning.blendLinearGain.toFloat()
+        mixFrequencyLow = tuning.mixFrequencyLow.toFloat()
+        mixFrequencyHigh = tuning.mixFrequencyHigh.toFloat()
         srcBandLow = tuning.sourceBandLow.toFloat()
         srcBandHigh = tuning.sourceBandHigh.toFloat()
         mixBandLow = tuning.mixBandLow.toFloat()
@@ -188,6 +202,14 @@ internal class TuningTunerState {
         harmonic2 = harmonic2.toDouble(),
         harmonic3 = harmonic3.toDouble(),
         harmonic4 = harmonic4.toDouble(),
+        harmgainBase = harmgainBase.toDouble(),
+        harmgain2 = harmgain2.toDouble(),
+        harmgain3 = harmgain3.toDouble(),
+        harmgain4 = harmgain4.toDouble(),
+        rolloffGain = rolloffGain.toDouble(),
+        blendLinearGain = blendLinearGain.toDouble(),
+        mixFrequencyLow = mixFrequencyLow.toDouble(),
+        mixFrequencyHigh = mixFrequencyHigh.toDouble(),
         sourceBandLow = srcBandLow.toDouble(),
         sourceBandHigh = srcBandHigh.toDouble(),
         mixBandLow = mixBandLow.toDouble(),
@@ -203,29 +225,39 @@ internal class TuningTunerState {
 internal data class ProfileMeta(val id: String, val name: String, val group: String)
 
 internal class TunerState {
-    var outputMode by mutableIntStateOf(0)      // 0 外放，1 耳机
-    var profileIndex by mutableIntStateOf(0)    // 当前场景
-    var globalUnified by mutableStateOf(false)  // 外放 / 耳机全局统一
+    var outputMode by mutableIntStateOf(0)         // 0 外放，1 耳机
+    var profileIndex by mutableIntStateOf(0)       // 当前场景
+    var speakerUnified by mutableStateOf(false)    // 外放全局统一：外放所有场景共用一套
+    var headphoneUnified by mutableStateOf(false)  // 耳机全局统一：耳机所有场景共用一套
     var profiles by mutableStateOf<List<ProfileMeta>>(emptyList())
         private set
 
     private val speakerScenes = mutableListOf<SceneTunerState>()
     private val headphoneScenes = mutableListOf<SceneTunerState>()
-    private val unifiedScene = SceneTunerState()
+    // 各自输出模式下的统一场景：开启统一后所有场景共用它
+    private val speakerUnifiedScene = SceneTunerState()
+    private val headphoneUnifiedScene = SceneTunerState()
 
     val speakerTuning = TuningTunerState()
     val headphoneTuning = TuningTunerState()
 
+    /** 当前输出模式是否处于全局统一。 */
+    private val unified: Boolean
+        get() = if (outputMode == 0) speakerUnified else headphoneUnified
+
+    private val unifiedScene: SceneTunerState
+        get() = if (outputMode == 0) speakerUnifiedScene else headphoneUnifiedScene
+
     private val currentScene: SceneTunerState
         get() {
-            if (globalUnified) return unifiedScene
+            if (unified) return unifiedScene
             val list = if (outputMode == 0) speakerScenes else headphoneScenes
             if (list.isEmpty()) return unifiedScene
             return list[profileIndex.coerceIn(0, list.lastIndex)]
         }
 
     private val currentTuning: TuningTunerState
-        get() = if (globalUnified || outputMode == 0) speakerTuning else headphoneTuning
+        get() = if (outputMode == 0) speakerTuning else headphoneTuning
 
     // 场景级参数：随 Profile 切换
     var dialogueEnhancement: Boolean get() = currentScene.dialogueEnhancement; set(v) { currentScene.dialogueEnhancement = v }
@@ -248,6 +280,14 @@ internal class TunerState {
     var harmonic2: Float get() = currentTuning.harmonic2; set(v) { currentTuning.harmonic2 = v }
     var harmonic3: Float get() = currentTuning.harmonic3; set(v) { currentTuning.harmonic3 = v }
     var harmonic4: Float get() = currentTuning.harmonic4; set(v) { currentTuning.harmonic4 = v }
+    var harmgainBase: Float get() = currentTuning.harmgainBase; set(v) { currentTuning.harmgainBase = v }
+    var harmgain2: Float get() = currentTuning.harmgain2; set(v) { currentTuning.harmgain2 = v }
+    var harmgain3: Float get() = currentTuning.harmgain3; set(v) { currentTuning.harmgain3 = v }
+    var harmgain4: Float get() = currentTuning.harmgain4; set(v) { currentTuning.harmgain4 = v }
+    var rolloffGain: Float get() = currentTuning.rolloffGain; set(v) { currentTuning.rolloffGain = v }
+    var blendLinearGain: Float get() = currentTuning.blendLinearGain; set(v) { currentTuning.blendLinearGain = v }
+    var mixFrequencyLow: Float get() = currentTuning.mixFrequencyLow; set(v) { currentTuning.mixFrequencyLow = v }
+    var mixFrequencyHigh: Float get() = currentTuning.mixFrequencyHigh; set(v) { currentTuning.mixFrequencyHigh = v }
     var srcBandLow: Float get() = currentTuning.srcBandLow; set(v) { currentTuning.srcBandLow = v }
     var srcBandHigh: Float get() = currentTuning.srcBandHigh; set(v) { currentTuning.srcBandHigh = v }
     var mixBandLow: Float get() = currentTuning.mixBandLow; set(v) { currentTuning.mixBandLow = v }
@@ -259,29 +299,38 @@ internal class TunerState {
 
     var resetSignal by mutableIntStateOf(0)
 
+    /** 选择场景：只关闭当前输出模式的统一开关，另一个输出模式不受影响。 */
     fun selectProfile(index: Int) {
-        globalUnified = false
+        if (outputMode == 0) speakerUnified = false else headphoneUnified = false
         profileIndex = index
     }
 
-    /** 进入全局统一：以当前场景为蓝本，避免参数跳变。 */
-    fun useGlobalUnified() {
-        if (globalUnified) return
-        unifiedScene.load(currentScene.toParameters())
-        globalUnified = true
+    /** 切换当前输出模式的全局统一：以当前场景为蓝本，让该模式所有场景共用一套。 */
+    fun toggleGlobalUnified() {
+        val enabled = unified
+        if (enabled) {
+            // 关闭统一：把统一的那套值写回当前模式的所有场景
+            val scene = unifiedScene.toParameters()
+            val list = if (outputMode == 0) speakerScenes else headphoneScenes
+            list.forEach { it.load(scene) }
+        } else {
+            // 开启统一：以当前场景为蓝本
+            unifiedScene.load(currentScene.toParameters())
+        }
+        if (outputMode == 0) speakerUnified = !enabled else headphoneUnified = !enabled
     }
 
     fun profileConfigurations(): List<ProfileConfiguration> {
         if (profiles.isEmpty()) {
             return listOf(ProfileConfiguration("0", "Dynamic", "default", SceneParameters(), SceneParameters()))
         }
-        if (globalUnified) {
-            val scene = unifiedScene.toParameters()
-            return profiles.map { ProfileConfiguration(it.id, it.name, it.group, scene, scene) }
-        }
+        val speakerScene = if (speakerUnified) speakerUnifiedScene.toParameters() else null
+        val headphoneScene = if (headphoneUnified) headphoneUnifiedScene.toParameters() else null
         return profiles.mapIndexed { index, meta ->
-            val speaker = speakerScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
-            val headphone = headphoneScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
+            val speaker = speakerScene
+                ?: speakerScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
+            val headphone = headphoneScene
+                ?: headphoneScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
             ProfileConfiguration(meta.id, meta.name, meta.group, speaker, headphone)
         }
     }
@@ -290,8 +339,7 @@ internal class TunerState {
         speakerTuning.toParameters(eqBands)
 
     fun headphoneTuningParameters(eqBands: List<EqBandConfiguration>): TuningParameters =
-        if (globalUnified) speakerTuning.toParameters(eqBands)
-        else headphoneTuning.toParameters(eqBands)
+        headphoneTuning.toParameters(eqBands)
 
     fun apply(configuration: TuningConfiguration) {
         profiles = configuration.profiles.map { ProfileMeta(it.id, it.name, it.group) }
@@ -301,9 +349,11 @@ internal class TunerState {
             speakerScenes += SceneTunerState().also { it.load(profile.speaker) }
             headphoneScenes += SceneTunerState().also { it.load(profile.headphone) }
         }
-        globalUnified = configuration.globalUnified
+        speakerUnified = configuration.speakerUnified
+        headphoneUnified = configuration.headphoneUnified
         if (configuration.profiles.isNotEmpty()) {
-            unifiedScene.load(configuration.profiles.first().speaker)
+            speakerUnifiedScene.load(configuration.profiles.first().speaker)
+            headphoneUnifiedScene.load(configuration.profiles.first().headphone)
         }
         speakerTuning.load(configuration.speakerTuning)
         headphoneTuning.load(configuration.headphoneTuning)
@@ -312,7 +362,7 @@ internal class TunerState {
     }
 
     fun reset() {
-        if (globalUnified) unifiedScene.reset() else currentScene.reset()
+        if (unified) unifiedScene.reset() else currentScene.reset()
         resetSignal++
     }
 }
@@ -391,25 +441,83 @@ internal fun TunerPage(state: TunerState) {
                     onValueChange = { state.virtualBassGain = it },
                 )
                 TunerSlider(
-                    title = "二次谐波",
+                    title = "二次谐波（分量）",
                     value = state.harmonic2,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmonic2 = it },
                 )
                 TunerSlider(
-                    title = "三次谐波",
+                    title = "三次谐波（分量）",
                     value = state.harmonic3,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmonic3 = it },
                 )
                 TunerSlider(
-                    title = "四次谐波",
+                    title = "四次谐波（分量）",
                     value = state.harmonic4,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmonic4 = it },
+                )
+                // harmgains / 谐波增益
+                TunerSlider(
+                    title = "基频分量",
+                    value = state.harmgainBase,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmgainBase = it },
+                )
+                TunerSlider(
+                    title = "二次谐波",
+                    value = state.harmgain2,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmgain2 = it },
+                )
+                TunerSlider(
+                    title = "三次谐波",
+                    value = state.harmgain3,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmgain3 = it },
+                )
+                TunerSlider(
+                    title = "四次谐波",
+                    value = state.harmgain4,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.harmgain4 = it },
+                )
+                TunerSlider(
+                    title = "滚降增益",
+                    value = state.rolloffGain,
+                    defaultValue = 0f,
+                    range = -50f..50f,
+                    onValueChange = { state.rolloffGain = it },
+                )
+                TunerSlider(
+                    title = "混合线性增益",
+                    value = state.blendLinearGain,
+                    defaultValue = 0f,
+                    range = 0f..100f,
+                    showInput = false,
+                    onValueChange = { state.blendLinearGain = it },
+                )
+                TunerFrequencyRow(
+                    title = "初始叠加频段",
+                    options = CUTOFF_FREQS,
+                    value = state.mixFrequencyLow,
+                    allowInput = true,
+                    onValueChange = { state.mixFrequencyLow = it },
+                )
+                TunerFrequencyRow(
+                    title = "末端叠加频段",
+                    options = CUTOFF_FREQS,
+                    value = state.mixFrequencyHigh,
+                    allowInput = true,
+                    onValueChange = { state.mixFrequencyHigh = it },
                 )
                 TunerFrequencyRow(
                     title = "源频段下限",
@@ -522,48 +630,76 @@ internal fun TunerPage(state: TunerState) {
 /** 场景选择层：位于「外放 / 耳机」之下；显示设备真实存在的 Profile，并提供「全局统一」。 */
 @Composable
 private fun ProfileSelectorRow(state: TunerState) {
+    // 只作用于当前输出模式的统一开关
+    val unified = if (state.outputMode == 0) state.speakerUnified else state.headphoneUnified
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProfileChip(
-            text = "全局统一",
-            selected = state.globalUnified,
-            onClick = { state.useGlobalUnified() },
+            text = if (unified) "全局统一 · 开" else "全局统一",
+            selected = unified,
+            onClick = { state.toggleGlobalUnified() },
         )
+        Spacer(Modifier.width(8.dp))
         state.profiles.forEachIndexed { index, meta ->
             ProfileChip(
                 text = displayProfileName(meta.name),
-                selected = !state.globalUnified && state.profileIndex == index,
+                selected = !unified && state.profileIndex == index,
                 onClick = { state.selectProfile(index) },
             )
+            Spacer(Modifier.width(8.dp))
         }
     }
 }
 
+/** 场景 chip：使用项目已移植的 Miuix Button，不自绘组件。 */
 @Composable
 private fun ProfileChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val background = if (selected) {
-        MiuixTheme.colorScheme.primary
+    val colors = if (selected) {
+        ButtonDefaults.buttonColorsPrimary()
     } else {
-        Color(0x14000000)
+        ButtonDefaults.buttonColors()
     }
-    val foreground = if (selected) Color.White else MiuixTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+    AppActionButton(
+        onClick = onClick,
+        colors = colors,
+        minWidth = null,
+        minHeight = null,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(text = text, fontSize = 14.sp, color = foreground)
+        Text(text = text, fontSize = 14.sp)
     }
 }
 
-private fun displayProfileName(name: String): String =
-    name.replace('_', ' ').ifBlank { "默认场景" }
+/** 把原厂英文场景名映射为中文；未在映射表内的名字保留原样。 */
+private val PROFILE_NAME_ZH = mapOf(
+    "dynamic" to "动态",
+    "movie" to "电影",
+    "music" to "音乐",
+    "cinema" to "影院",
+    "game" to "游戏",
+    "game1" to "游戏 1",
+    "game2" to "游戏 2",
+    "voice" to "人声",
+    "mobility" to "移动",
+    "custom" to "自定义",
+    "default" to "默认",
+    "balanced" to "均衡",
+    "detailed" to "细节",
+    "spatializer" to "空间音频",
+)
+
+private fun displayProfileName(name: String): String {
+    val raw = name.replace('_', ' ').trim()
+    if (raw.isEmpty()) return "默认场景"
+    // 整名命中优先，其次逐段翻译（如 "Game 1"）
+    PROFILE_NAME_ZH[raw.lowercase()]?.let { return it }
+    return raw.split(Regex("\\s+")).joinToString(" ") { part ->
+        PROFILE_NAME_ZH[part.lowercase()] ?: part
+    }
+}
 
 /**
  * 一个开关 + 一张子卡片：开关打开时子卡片从开关卡片正下方整张长出来，
