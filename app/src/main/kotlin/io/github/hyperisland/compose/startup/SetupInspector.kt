@@ -126,34 +126,28 @@ internal class SetupInspector(
         const val COMMAND_TIMEOUT_MILLIS = 12_000L
 
         val DOLBY_PROBE_COMMAND = """
-            # 两个独立条件同时检测：
-            #   1) 常见系统根目录下是否存在 dolby 文件夹（DOLBYDIR）
-            #   2) 任意 .xml 是否含 device_data + format_version + tool_version + preset name="detailed"
-            # 命中结构正确的 xml 即作为可用配置；不限定文件名、不限定具体目录。
-            FOUND=
+            # 支持判定：/vendor/etc、/odm/etc、/system/etc 三个目录下存在 dolby 文件夹即代表设备支持杜比全景声。
+            # 配置路径：在该 dolby 文件夹下取任意一个 .xml（不限文件名、不校验内部结构）。
             DOLBYDIR=
-            for ROOT in /vendor /system/vendor /odm /system/odm /system/etc /vendor/etc /product /system/product; do
-              [ -d "${'$'}ROOT" ] || continue
-              if [ -z "${'$'}DOLBYDIR" ]; then
-                DOLBYDIR=${'$'}(find "${'$'}ROOT" -maxdepth 6 -type d -iname 'dolby' 2>/dev/null | head -n 1)
+            for DIR in /vendor/etc/dolby /odm/etc/dolby /system/etc/dolby; do
+              if [ -d "${'$'}DIR" ]; then
+                DOLBYDIR="${'$'}DIR"
+                break
               fi
             done
-            # 先扫 dolby 目录，再扫这些根目录下全部 xml
-            for FILE in ${'$'}(
-              { [ -n "${'$'}DOLBYDIR" ] && find "${'$'}DOLBYDIR" -type f -iname '*.xml' 2>/dev/null; } || true
-              for ROOT in /vendor/etc /system/vendor/etc /odm/etc /vendor /system/vendor /odm /system/etc /product/etc; do
+            if [ -z "${'$'}DOLBYDIR" ]; then
+              for ROOT in /vendor/etc /odm/etc /system/etc; do
                 [ -d "${'$'}ROOT" ] || continue
-                find "${'$'}ROOT" -maxdepth 6 -type f -iname '*.xml' 2>/dev/null
+                DOLBYDIR=${'$'}(find "${'$'}ROOT" -maxdepth 3 -type d -iname 'dolby' 2>/dev/null | head -n 1)
+                [ -n "${'$'}DOLBYDIR" ] && break
               done
-            ); do
-              [ -f "${'$'}FILE" ] || continue
-              grep -q '<device_data' "${'$'}FILE" 2>/dev/null || continue
-              grep -q '<format_version' "${'$'}FILE" 2>/dev/null || continue
-              grep -q '<tool_version' "${'$'}FILE" 2>/dev/null || continue
-              grep -q 'name="detailed"' "${'$'}FILE" 2>/dev/null || continue
-              FOUND="${'$'}FILE"
-              break
-            done
+            fi
+            if [ -z "${'$'}DOLBYDIR" ]; then
+              echo STATE=MISSING
+              exit 0
+            fi
+            # 文件夹已找到即判定支持；配置文件取该文件夹下第一个 xml。
+            FOUND=${'$'}(find "${'$'}DOLBYDIR" -type f -iname '*.xml' 2>/dev/null | head -n 1)
             if [ -z "${'$'}FOUND" ]; then
               echo STATE=MISSING
               echo DOLBYDIR=${'$'}DOLBYDIR
@@ -161,6 +155,7 @@ internal class SetupInspector(
             fi
             if [ ! -r "${'$'}FOUND" ]; then
               echo STATE=UNREADABLE
+              echo DOLBYDIR=${'$'}DOLBYDIR
               exit 0
             fi
             MTIME=${'$'}(stat -c %Y "${'$'}FOUND" 2>/dev/null)

@@ -39,18 +39,9 @@ internal class DolbyRepository(
         get() = store.dolbyConfigPath() ?: DOLBY_CONFIG_PATH
 
     suspend fun load(): LoadedTuning = withContext(Dispatchers.IO) {
-        var mounted = isMounted()
-        // 每次打开应用都在后台静默补挂：开机广播未生效或挂载被系统清除时自动恢复。
-        // 全程无界面、无提示；失败不阻断读取，继续用当前系统配置。
-        if (!mounted && workingFile.isFile && workingFile.length() > 0L &&
-            !store.dolbyConfigPath().isNullOrBlank()
-        ) {
-            val result = shell.run(
-                DolbyShellCommands.mountOverlay(workingFile.absolutePath, configPath),
-                INSTALL_TIMEOUT_MILLIS,
-            )
-            mounted = result.isSuccess || isMounted()
-        }
+        // 只有用户点击「写入」后才会挂载；这里只读取，绝不做任何挂载操作。
+        // 重启后 bind mount 自然失效，读到的就是原厂配置，等用户再次写入时重新挂载。
+        val mounted = isMounted()
         // 挂载生效时，系统路径读到的就是我们的工作配置；原厂备份逻辑不能把它当成原厂。
         val activeXml = if (mounted && workingFile.isFile && workingFile.length() > 0) {
             workingFile.readTextLimited()
@@ -142,20 +133,6 @@ internal class DolbyRepository(
         val result = shell.run(command, 15_000L)
         // 此处不能把超时当成成功：必须避免在卸载结果未知时显示“删除完成”。
         if (!result.isSuccess) throw failure("彻底删除未完成；设备未由本命令重启", result)
-    }
-
-    /**
-     * 供开机接收器在后台线程直接调用：把已保存的工作配置重新挂载到系统路径。
-     * 非 suspend，因为接收器已在自己的后台线程执行。
-     */
-    fun remountOnBoot() {
-        val path = store.dolbyConfigPath() ?: return
-        if (!workingFile.isFile || workingFile.length() == 0L) return
-        val result = shell.run(
-            DolbyShellCommands.mountOverlay(workingFile.absolutePath, path),
-            INSTALL_TIMEOUT_MILLIS,
-        )
-        if (!result.isSuccess) throw failure("开机挂载失败", result)
     }
 
     /**
@@ -287,7 +264,7 @@ internal object DolbyShellCommands {
      * - 不创建 Magisk / KernelSU / APatch 模块，不依赖元模块。
      * - 已挂载时先卸载再重挂，保证换配置立即生效。
      * - 逐字节校验挂载结果必须与源文件内容一致。
-     * - 挂载立即生效，无需重启；重启后由 BOOT_COMPLETED 接收器重新执行本命令。
+     * - 挂载立即生效，无需重启；重启后失效，等用户再次点击「写入」时重新挂载。
      */
     fun mountOverlay(sourcePath: String, targetPath: String): String {
         val source = quote(sourcePath)
