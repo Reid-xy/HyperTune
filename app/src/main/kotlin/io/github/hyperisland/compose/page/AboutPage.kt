@@ -237,7 +237,7 @@ internal fun AboutPage(onOpenBackupRestore: () -> Unit) {
                         SettingsAction(
                             title = "GitHub",
                             icon = MiuixIcons.Info,
-                            summary = "hyper-tune/HyperTune",
+                            summary = "Reid-xy/HyperTune",
                             endIcon = MiuixIcons.Link,
                             endIconSize = 26.dp,
                         ) {
@@ -390,7 +390,7 @@ private fun DeveloperCard(modifier: Modifier = Modifier) {
         ) {
             Image(
                 painter = painterResource(id = R.drawable.developer_avatar),
-                contentDescription = "清高的泡泡",
+                contentDescription = "Reid-xy",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(56.dp)
@@ -399,13 +399,13 @@ private fun DeveloperCard(modifier: Modifier = Modifier) {
             )
             Column(modifier = Modifier.padding(start = 14.dp)) {
                 Text(
-                    text = "清高的泡泡",
+                    text = "Reid-xy",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "酷安",
+                    text = "GitHub",
                     modifier = Modifier.padding(top = 1.dp),
                     fontSize = 14.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -558,14 +558,14 @@ private fun Context.openUrl(url: String) {
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
-/** 装了酷安就用 App 直接进开发者主页，否则退回浏览器；全程不阻塞 UI。 */
+/** 装了 GitHub App 就用 App 直接进开发者主页，否则退回浏览器；全程不阻塞 UI。 */
 private fun Context.openDeveloper() {
     val appIntent = runCatching {
-        packageManager.getLaunchIntentForPackage(COOLAPK_PACKAGE)
+        packageManager.getLaunchIntentForPackage(GITHUB_APP_PACKAGE)
     }.getOrNull()
     if (appIntent != null) {
-        val deeplink = Intent(Intent.ACTION_VIEW, Uri.parse(DEVELOPER_COOLAPK_SCHEME)).apply {
-            setPackage(COOLAPK_PACKAGE)
+        val deeplink = Intent(Intent.ACTION_VIEW, Uri.parse(DEVELOPER_GITHUB_URL)).apply {
+            setPackage(GITHUB_APP_PACKAGE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (runCatching { deeplink.resolveActivity(packageManager) != null }.getOrDefault(false)) {
@@ -578,15 +578,14 @@ private fun Context.openDeveloper() {
         }
         return
     }
-    openUrl(DEVELOPER_COOLAPK_URL)
+    openUrl(DEVELOPER_GITHUB_URL)
 }
 
-private const val GITHUB_URL = "https://github.com/hyper-tune/HyperTune"
-private const val DEVELOPER_COOLAPK_URL = "https://www.coolapk.com/u/37412969"
-private const val DEVELOPER_COOLAPK_SCHEME = "coolmarket://u/37412969"
-private const val COOLAPK_PACKAGE = "com.coolapk.market"
-private const val USER_AGREEMENT_URL = "https://github.com/hyper-tune/HyperTune/blob/main/USER_AGREEMENT.md"
-private const val PRIVACY_URL = "https://github.com/hyper-tune/HyperTune/blob/main/PRIVACY.md"
+private const val GITHUB_URL = "https://github.com/Reid-xy/HyperTune"
+private const val DEVELOPER_GITHUB_URL = "https://github.com/Reid-xy"
+private const val GITHUB_APP_PACKAGE = "com.github.android"
+private const val USER_AGREEMENT_URL = "https://github.com/Reid-xy/HyperTune/blob/main/USER_AGREEMENT.md"
+private const val PRIVACY_URL = "https://github.com/Reid-xy/HyperTune/blob/main/PRIVACY.md"
 private const val BACKGROUND_SPEED = 0.12f
 private const val COLOR_INTERPOLATION_SECONDS = 12f
 private const val HERO_HEIGHT_FRACTION = 0.60f
