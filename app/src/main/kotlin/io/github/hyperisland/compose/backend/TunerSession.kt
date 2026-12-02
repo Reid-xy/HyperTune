@@ -58,14 +58,14 @@ internal class TunerSession(
         check(initialized) { "配置尚未加载，不能写入" }
         val written = repository.write(snapshot())
         apply(written)
-        sourceDescription = "HyperTune 工作配置（已挂载生效）"
+        sourceDescription = "HyperTune 工作配置（重启后生效）"
         if (rebootAfter) repository.reboot()
     }
 
     suspend fun restoreOriginal() {
         val restored = repository.restoreOriginal()
         apply(restored)
-        sourceDescription = "原厂备份（已挂载恢复）"
+        sourceDescription = "原厂备份（重启后恢复）"
     }
 
     suspend fun export(includeDevice: Boolean): String = repository.export(snapshot(), includeDevice)

@@ -31,7 +31,7 @@ internal class SetupStore(context: Context) {
     }
 
     fun markCompleted(report: SetupReport) {
-        // 自实现挂载不再依赖任何 Root 管理器的能力，只记录完成状态与真实配置路径。
+        // 模块由 Root 管理器开机挂载；这里只记录管理器信息、完成状态与真实配置路径。
         prefs.edit()
             .putInt(KEY_SCHEMA, SCHEMA_VERSION)
             .putBoolean(KEY_COMPLETED, true)

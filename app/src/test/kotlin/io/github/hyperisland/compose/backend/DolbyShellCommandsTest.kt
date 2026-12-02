@@ -8,20 +8,32 @@ import org.junit.Test
 
 class DolbyShellCommandsTest {
     @Test
-    fun mountOverlayBindsSourceToTargetAndVerifiesByteForByte() {
-        val script = DolbyShellCommands.mountOverlay(
-            sourcePath = "/data/user/0/com.hypertune.app/files/dolby/working-dax-default.xml",
-            targetPath = "/vendor/etc/dolby/dax-default-spatializer.xml",
+    fun installScriptCreatesModuleDirectoryAndVerifiesByteForByte() {
+        val script = DolbyShellCommands.installModule(
+            sourcePath = "/data/user/0/com.hypertune.app/cache/hypertune-dax-default.xml",
+            propPath = "/data/user/0/com.hypertune.app/cache/hypertune-module.prop",
+            targetRelative = "system/vendor/etc/dolby/dax-default-spatializer.xml",
         )
-        assertShellSyntax("bind mount", script)
-        assertTrue(script.contains("mount --bind"))
-        assertTrue(script.contains("TARGET='/vendor/etc/dolby/dax-default-spatializer.xml'"))
-        assertTrue(script.contains("cmp \"$" + "TARGET\""))
-        // 免模块：不创建 Magisk / KSU 模块，不写 module.prop
-        assertFalse(script.contains("module.prop"))
-        assertFalse(script.contains("/data/adb/modules"))
-        assertTrue(script.indexOf("umount") < script.indexOf("mount --bind"))
-        assertTrue(script.indexOf("mount --bind") < script.indexOf("cmp"))
+        assertShellSyntax("module install", script)
+        assertTrue(script.contains("TARGET='/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default-spatializer.xml'"))
+        assertTrue(script.contains("mkdir -p"))
+        assertTrue(script.contains("module.prop"))
+        assertTrue(script.contains("cmp"))
+        // 标准模块方案：不出现 bind mount / umount
+        assertFalse(script.contains("mount --bind"))
+        assertFalse(script.contains("umount"))
+        assertTrue(script.indexOf("mkdir -p") < script.indexOf("cp "))
+        assertTrue(script.indexOf("cp ") < script.indexOf("cmp"))
+    }
+
+    @Test
+    fun moduleInstalledChecksModuleDirectories() {
+        val script = DolbyShellCommands.moduleInstalled()
+        assertShellSyntax("module detection", script)
+        assertTrue(script.contains("/data/adb/modules/hypertune"))
+        assertTrue(script.contains("disable"))
+        assertTrue(script.contains("remove"))
+        assertFalse(script.contains("/proc/mounts"))
     }
 
     @Test
@@ -37,29 +49,12 @@ class DolbyShellCommandsTest {
 
     @Test
     fun uninstallFailureStopsBeforeReboot() {
-        val script = DolbyShellCommands.uninstallEverything("/vendor/etc/dolby/dax-default.xml")
+        val script = DolbyShellCommands.uninstallEverything()
         assertShellSyntax("uninstall", script)
         assertTrue(script.contains("pm uninstall com.hypertune.app"))
         assertTrue(script.contains("reboot cancelled"))
         assertTrue(script.indexOf("UNINSTALL_STATUS=") < script.indexOf("/system/bin/reboot"))
         assertTrue(script.indexOf("pm path com.hypertune.app") < script.indexOf("/system/bin/reboot"))
-    }
-
-    @Test
-    fun isMountedChecksProcMountsInsteadOfManagerModules() {
-        val script = DolbyShellCommands.isMounted("/vendor/etc/dolby/dax-default.xml")
-        assertShellSyntax("mount detection", script)
-        assertTrue(script.contains("/proc/mounts"))
-        assertFalse(script.contains("/data/adb/modules"))
-    }
-
-    @Test
-    fun unmountOnlyTouchesTarget() {
-        val script = DolbyShellCommands.unmount("/vendor/etc/dolby/dax-default.xml")
-        assertShellSyntax("unmount", script)
-        assertTrue(script.contains("umount"))
-        assertTrue(script.contains("/proc/mounts"))
-        assertFalse(script.contains("rm -rf"))
     }
 
     private fun assertShellSyntax(label: String, script: String) {

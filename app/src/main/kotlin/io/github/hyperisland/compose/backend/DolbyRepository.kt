@@ -2,6 +2,7 @@ package io.github.hyperisland.compose.backend
 
 import android.content.Context
 import android.os.Build
+import io.github.hyperisland.BuildConfig
 import io.github.hyperisland.compose.startup.DOLBY_CONFIG_PATH
 import io.github.hyperisland.compose.startup.RootShell
 import io.github.hyperisland.compose.startup.SetupStore
@@ -33,35 +34,30 @@ internal class DolbyRepository(
     private val originalFile = File(directory, "original-dax-default.xml")
     private val originalMetadataFile = File(directory, "original-backup.properties")
     private val workingFile = File(directory, "working-dax-default.xml")
+    private val stagedXml = File(appContext.cacheDir, "hypertune-dax-default.xml")
+    private val stagedProp = File(appContext.cacheDir, "hypertune-module.prop")
 
     /** 设置阶段发现的真实配置路径；旧安装未记录时回退到默认路径。 */
     private val configPath: String
         get() = store.dolbyConfigPath() ?: DOLBY_CONFIG_PATH
 
     suspend fun load(): LoadedTuning = withContext(Dispatchers.IO) {
-        // 只有用户点击「写入」后才会挂载；这里只读取，绝不做任何挂载操作。
-        // 重启后 bind mount 自然失效，读到的就是原厂配置，等用户再次写入时重新挂载。
-        val mounted = isMounted()
-        // 挂载生效时，系统路径读到的就是我们的工作配置；原厂备份逻辑不能把它当成原厂。
-        val activeXml = if (mounted && workingFile.isFile && workingFile.length() > 0) {
-            workingFile.readTextLimited()
-        } else {
-            rootRead(configPath).also { DolbyXmlEngine.read(it) }
-        }
+        val activeXml = rootRead(configPath)
         DolbyXmlEngine.read(activeXml)
+        val moduleInstalled = moduleInstalled()
         var backupRefreshed = false
         if (!originalFile.isFile) {
-            check(!mounted) {
-                "检测到 HyperTune 挂载仍生效，但应用内没有原厂备份。为避免把已修改配置冒充原厂，" +
-                    "请先卸载挂载并重新打开应用。"
+            check(!moduleInstalled) {
+                "检测到 HyperTune 模块，但应用内没有原厂备份。为避免把已修改配置冒充原厂，" +
+                    "请先在 Root 管理器中移除 hypertune 模块并重启，再重新打开应用。"
             }
             atomicWrite(originalFile, activeXml)
             writeOriginalMetadata()
         } else if (readOriginalFingerprint() != Build.FINGERPRINT) {
-            // 系统构建变化后，旧机型的原厂备份可能不再适用。
-            check(!mounted) {
-                "检测到系统构建已更新，而 HyperTune 挂载仍在使用旧系统的原厂备份。" +
-                    "请先卸载挂载，应用会从未挂载的新系统配置重新备份。"
+            // 系统构建变化后，旧机型的原厂备份可能不再适用。模块仍挂载时绝不能把当前 XML 当作新原厂。
+            check(!moduleInstalled) {
+                "检测到系统构建已更新，而 HyperTune 模块仍在使用旧系统的原厂备份。" +
+                    "请先在 Root 管理器中移除 hypertune 模块并重启；应用会从未挂载的新系统配置重新备份。"
             }
             atomicWrite(originalFile, activeXml)
             writeOriginalMetadata()
@@ -70,8 +66,9 @@ internal class DolbyRepository(
         }
         val original = originalFile.readTextLimited()
         DolbyXmlEngine.read(original)
-        val useWorking = mounted && workingFile.isFile && workingFile.length() > 0
-        if (!mounted && workingFile.exists()) workingFile.delete()
+        // 模块由 Root 管理器开机挂载：已安装且校验通过时，用应用内工作配置作为当前状态。
+        val useWorking = moduleInstalled && workingFile.isFile && workingFile.length() > 0
+        if (!moduleInstalled && workingFile.exists()) workingFile.delete()
         val source = if (useWorking) workingFile.readTextLimited() else activeXml
         val configuration = DolbyXmlEngine.read(source)
         LoadedTuning(
@@ -79,7 +76,7 @@ internal class DolbyRepository(
             originalBackupBytes = originalFile.length(),
             sourceDescription = when {
                 backupRefreshed -> "已随系统更新重新备份原厂配置"
-                useWorking -> "HyperTune 工作配置（已挂载）"
+                useWorking -> "HyperTune 工作配置（重启后生效）"
                 else -> "当前杜比配置"
             },
         )
@@ -91,7 +88,8 @@ internal class DolbyRepository(
         val generated = DolbyXmlEngine.apply(original, configuration)
         // 写入前做完整回读，任何异常都只停留在应用进程内。
         val verified = DolbyXmlEngine.read(generated)
-        activateOverlay(generated)
+        installModule(generated, configPath)
+        saveWorkingAfterInstall(generated)
         verified
     }
 
@@ -99,7 +97,8 @@ internal class DolbyRepository(
         ensureOriginalExists()
         val original = originalFile.readTextLimited()
         val configuration = DolbyXmlEngine.read(original)
-        activateOverlay(original)
+        installModule(original, configPath)
+        saveWorkingAfterInstall(original)
         configuration
     }
 
@@ -129,25 +128,61 @@ internal class DolbyRepository(
     }
 
     suspend fun uninstallEverything() = withContext(Dispatchers.IO) {
-        val command = DolbyShellCommands.uninstallEverything(configPath)
+        // 仅删除 HyperTune 自己创建的模块目录，绝不触碰其他模块。
+        val command = DolbyShellCommands.uninstallEverything()
         val result = shell.run(command, 15_000L)
         // 此处不能把超时当成成功：必须避免在卸载结果未知时显示“删除完成”。
         if (!result.isSuccess) throw failure("彻底删除未完成；设备未由本命令重启", result)
     }
 
-    /**
-     * 自实现挂载：先把配置写入应用私有目录作为持久源，再 bind mount 到系统路径。
-     * 不依赖任何 Root 管理器模块，立即生效，无需重启。
-     */
-    private fun activateOverlay(xml: String) {
+    /** 把真实配置路径映射为模块内相对路径（模块 system/ 目录镜像系统 /system）。 */
+    private fun moduleRelativePath(absolute: String): String {
+        val relative = when {
+            absolute.startsWith("/system/") -> absolute.removePrefix("/system/")
+            absolute.startsWith("/vendor/") -> "vendor/" + absolute.removePrefix("/vendor/")
+            else -> absolute.trimStart('/')
+        }
+        return "system/$relative"
+    }
+
+    private fun installModule(xml: String, configPath: String) {
+        // 直接把 XML 暂存到应用私有目录，再由 Root 脚本复制到模块挂载点；
+        // module.prop 一并生成，使该目录成为 Magisk / KernelSU / APatch 通用模块。
+        stagedXml.writeText(xml, Charsets.UTF_8)
+        val properties = buildString {
+            appendLine("id=hypertune")
+            appendLine("name=HyperTune Dolby Configuration")
+            appendLine("version=${BuildConfig.VERSION_NAME.filter { it != '\n' && it != '\r' }}")
+            appendLine("versionCode=${BuildConfig.VERSION_CODE}")
+            appendLine("author=清高的泡泡")
+            appendLine("description=HyperTune managed dax-default.xml; reboot to apply")
+        }
+        stagedProp.writeText(properties, Charsets.UTF_8)
+        val command = DolbyShellCommands.installModule(
+            sourcePath = stagedXml.absolutePath,
+            propPath = stagedProp.absolutePath,
+            targetRelative = moduleRelativePath(configPath),
+        )
+        val result = shell.run(command, INSTALL_TIMEOUT_MILLIS)
+        if (!result.isSuccess) throw failure("创建 HyperTune 模块失败", result)
+    }
+
+    private fun saveWorkingAfterInstall(xml: String) {
         try {
             atomicWrite(workingFile, xml)
         } catch (error: Exception) {
-            throw IllegalStateException("保存工作配置失败：${error.message ?: error}", error)
+            // 模块此时已实际更新，旧工作文件不能再冒充本次已安装配置。
+            val staleRemoved = !workingFile.exists() || workingFile.delete()
+            val recovery = if (staleRemoved) {
+                "旧工作配置已清除；请重新打开应用读取当前配置，或先重启使新模块生效。"
+            } else {
+                "旧工作配置未能清除；请先在 Root 管理器移除 hypertune 模块并重启，再清除应用数据重新备份。"
+            }
+            throw IllegalStateException(
+                "模块已安装且校验通过，但应用内工作配置保存失败。$recovery\n原因：${error.message ?: error}",
+                error,
+            )
         }
-        val command = DolbyShellCommands.mountOverlay(workingFile.absolutePath, configPath)
-        val result = shell.run(command, INSTALL_TIMEOUT_MILLIS)
-        if (!result.isSuccess) throw failure("挂载配置失败", result)
     }
 
     private fun rootRead(path: String): String {
@@ -158,8 +193,8 @@ internal class DolbyRepository(
         return result.stdout
     }
 
-    private fun isMounted(): Boolean {
-        val result = shell.run(DolbyShellCommands.isMounted(configPath), READ_TIMEOUT_MILLIS)
+    private fun moduleInstalled(): Boolean {
+        val result = shell.run(DolbyShellCommands.moduleInstalled(), READ_TIMEOUT_MILLIS)
         return result.isSuccess
     }
 
@@ -250,77 +285,55 @@ internal object DolbyShellCommands {
         """.trimIndent()
     }
 
-    /** 目标路径是否已被 bind mount（读取 /proc/mounts，不依赖任何 Root 管理器）。 */
-    fun isMounted(targetPath: String): String {
-        val target = quote(targetPath)
-        return """
-            grep -q " $target " /proc/mounts 2>/dev/null && exit 0
-            exit 1
-        """.trimIndent()
-    }
+    fun moduleInstalled(): String = """
+        for BASE in /data/adb/modules_update/hypertune /data/adb/modules/hypertune; do
+          [ -d "${'$'}BASE" ] || continue
+          [ ! -f "${'$'}BASE/disable" ] || continue
+          [ ! -f "${'$'}BASE/remove" ] || continue
+          exit 0
+        done
+        exit 1
+    """.trimIndent()
 
-    /**
-     * 自实现挂载：把应用私有目录里的调音配置 bind mount 到系统配置路径。
-     * - 不创建 Magisk / KernelSU / APatch 模块，不依赖元模块。
-     * - 已挂载时先卸载再重挂，保证换配置立即生效。
-     * - 逐字节校验挂载结果必须与源文件内容一致。
-     * - 挂载立即生效，无需重启；重启后失效，等用户再次点击「写入」时重新挂载。
-     */
-    fun mountOverlay(sourcePath: String, targetPath: String): String {
+    fun installModule(sourcePath: String, propPath: String, targetRelative: String): String {
         val source = quote(sourcePath)
-        val target = quote(targetPath)
+        val prop = quote(propPath)
+        val target = quote("/data/adb/modules/hypertune/$targetRelative")
+        // 标准模块目录结构由 Root 管理器在开机时自动挂载；这里只负责把文件放好。
+        // 目标路径跟随真实配置文件（不同机型可能是 dax-default / multimedia_dolby_dax_default 等）。
         return """
-            SOURCE=$source
+            MODULE=/data/adb/modules/hypertune
             TARGET=$target
-            [ -f "${'$'}SOURCE" ] || { echo 'source missing'; exit 20; }
-            [ -f "${'$'}TARGET" ] || [ -e "${'$'}TARGET" ] || { echo 'target missing'; exit 21; }
-            # 若已挂载则先卸载，避免重复叠加
-            if grep -q " ${'$'}TARGET " /proc/mounts 2>/dev/null; then
-              umount "${'$'}TARGET" 2>/dev/null || { echo 'umount failed'; exit 22; }
-            fi
-            mount --bind "${'$'}SOURCE" "${'$'}TARGET" || { echo 'bind mount failed'; exit 23; }
-            # 逐字节校验
-            cmp "${'$'}TARGET" "${'$'}SOURCE" >/dev/null 2>&1 || { echo 'verify failed'; exit 24; }
+            TARGET_DIR=${'$'}{TARGET%/*}
+            mkdir -p "${'$'}TARGET_DIR" || exit 20
+            cp $source "${'$'}TARGET" || exit 21
+            cp $prop "${'$'}MODULE/module.prop" || exit 22
+            chmod 0644 "${'$'}TARGET" "${'$'}MODULE/module.prop" || exit 23
+            chown 0:0 "${'$'}TARGET" "${'$'}MODULE/module.prop" 2>/dev/null
+            rm -f "${'$'}MODULE/disable" "${'$'}MODULE/remove" "${'$'}MODULE/skip_mount"
+            # 逐字节校验：安装结果必须与本次生成内容一致。
+            cmp "${'$'}TARGET" $source >/dev/null 2>&1 || exit 22
             sync
         """.trimIndent()
     }
 
-    /** 卸载挂载：保留应用与配置，仅解除 bind mount。 */
-    fun unmount(targetPath: String): String {
-        val target = quote(targetPath)
-        return """
-            TARGET=$target
-            if grep -q " ${'$'}TARGET " /proc/mounts 2>/dev/null; then
-              umount "${'$'}TARGET" 2>/dev/null || exit 30
-            fi
-            sync
-        """.trimIndent()
-    }
-
-    fun uninstallEverything(targetPath: String): String {
-        val target = quote(targetPath)
-        return """
-            TARGET=$target
-            if grep -q " ${'$'}TARGET " /proc/mounts 2>/dev/null; then
-              umount "${'$'}TARGET" 2>/dev/null
-            fi
-            # 清理可能存在的旧模块残留（历史版本）
-            rm -rf /data/adb/modules/hypertune /data/adb/modules_update/hypertune /data/adb/metamodule/mnt/hypertune 2>/dev/null
-            sync
-            pm uninstall com.hypertune.app
-            UNINSTALL_STATUS=${'$'}?
-            if [ "${'$'}UNINSTALL_STATUS" -ne 0 ]; then
-              echo 'pm uninstall failed; reboot cancelled'
-              exit "${'$'}UNINSTALL_STATUS"
-            fi
-            if pm path com.hypertune.app >/dev/null 2>&1; then
-              echo 'HyperTune package is still installed; reboot cancelled'
-              exit 42
-            fi
-            sync
-            /system/bin/reboot
-        """.trimIndent()
-    }
+    fun uninstallEverything(): String = """
+        rm -rf /data/adb/modules/hypertune /data/adb/modules_update/hypertune /data/adb/metamodule/mnt/hypertune || exit 40
+        rm -f /data/local/tmp/hypertune-module.zip /data/local/tmp/hypertune-dax-default.xml || exit 41
+        sync
+        pm uninstall com.hypertune.app
+        UNINSTALL_STATUS=${'$'}?
+        if [ "${'$'}UNINSTALL_STATUS" -ne 0 ]; then
+          echo 'pm uninstall failed; reboot cancelled'
+          exit "${'$'}UNINSTALL_STATUS"
+        fi
+        if pm path com.hypertune.app >/dev/null 2>&1; then
+          echo 'HyperTune package is still installed; reboot cancelled'
+          exit 42
+        fi
+        sync
+        /system/bin/reboot
+    """.trimIndent()
 
     private fun quote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
 }
