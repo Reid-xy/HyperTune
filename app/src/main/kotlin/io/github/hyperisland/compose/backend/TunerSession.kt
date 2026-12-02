@@ -47,8 +47,10 @@ internal class TunerSession(
     }
 
     fun snapshot(): TuningConfiguration = TuningConfiguration(
-        speaker = tunerState.speaker.configuration(eqState.speaker.configuration()),
-        headphone = tunerState.headphone.configuration(eqState.headphone.configuration()),
+        profiles = tunerState.profileConfigurations(),
+        speakerTuning = tunerState.speakerTuningParameters(eqState.speaker.configuration()),
+        headphoneTuning = tunerState.headphoneTuningParameters(eqState.headphone.configuration()),
+        globalUnified = tunerState.globalUnified,
     )
 
     suspend fun write(rebootAfter: Boolean = false) {

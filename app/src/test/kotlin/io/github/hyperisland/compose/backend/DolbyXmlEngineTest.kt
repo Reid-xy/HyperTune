@@ -5,7 +5,7 @@ import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.validation.Schema
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,118 +14,100 @@ import org.w3c.dom.Element
 
 class DolbyXmlEngineTest {
     private val original = resource()
-    private val speakerBands = List(10) { index ->
-        EqBandConfiguration(
-            frequency = 100.0 + index * 500,
-            gainLeft = index - 4.0,
-            gainRight = 4.0 - index,
-        )
-    }
-    private val configuration = TuningConfiguration(
-        speaker = OutputConfiguration(
-            dialogueEnhancement = true,
-            vocalEnhancement = 11.0,
-            dialogueDucking = 7.0,
-            bassEnhancement = true,
-            bassBoost = 77.0,
-            bassWidth = 19.0,
-            bassEnhancerCutoff = 234.0,
-            bassExtractionCutoff = 180.0,
-            virtualBass = true,
-            virtualBassGain = 65.0,
-            harmonic2 = -12.0,
-            harmonic3 = 23.0,
-            harmonic4 = -34.0,
-            sourceBandLow = 35.0,
-            sourceBandHigh = 150.0,
-            mixBandLow = 80.0,
-            mixBandHigh = 350.0,
-            surroundEnhancement = true,
-            surroundStrength = 88.0,
-            virtualSurround = true,
-            frontAngle = 15.0,
-            heightAngle = 25.0,
-            surroundAngle = 35.0,
-            volumeBoost = true,
-            maxLoudness = 55.0,
-            eqBands = speakerBands,
-        ),
-        headphone = OutputConfiguration(
-            virtualBass = true,
-            virtualBassMode = 2,
-            eqBands = defaultEqBands(),
-        ),
-    )
 
     @Test
-    fun readsOriginalTwentyBandsAsTenReferenceBands() {
+    fun readsEveryProfileWithNamesAndGroups() {
         val result = DolbyXmlEngine.read(original)
-        assertEquals(10, result.speaker.eqBands.size)
-        assertEquals(141.0, result.speaker.eqBands[0].frequency, 0.0)
-        assertEquals(-11.0, result.speaker.eqBands[0].gainLeft, 0.0)
-        assertEquals(-15.0, result.speaker.eqBands[0].gainRight, 0.0)
-        assertEquals(3, result.speaker.virtualBassMode)
+        assertEquals(9, result.profiles.size)
+        assertEquals("0", result.profiles[0].id)
+        assertEquals("Dynamic", result.profiles[0].name)
+        assertEquals(10, result.speakerTuning.eqBands.size)
+        assertEquals(10, result.headphoneTuning.eqBands.size)
     }
 
     @Test
-    fun writesEveryProfileAndBothSpeakerTunings() {
-        val output = DolbyXmlEngine.apply(original, configuration)
-        val root = parse(output).documentElement
+    fun writesEachProfileSceneIndependently() {
+        val base = DolbyXmlEngine.read(original)
+        val config = base.copy(
+            profiles = base.profiles.mapIndexed { index, profile ->
+                profile.copy(
+                    speaker = profile.speaker.copy(
+                        dialogueEnhancement = true,
+                        vocalEnhancement = (index + 1).toDouble(),
+                        surroundStrength = index * 10.0,
+                    ),
+                    headphone = profile.headphone.copy(
+                        virtualBass = true,
+                        vocalEnhancement = 100.0 + index,
+                    ),
+                )
+            },
+        )
+        val root = parse(DolbyXmlEngine.apply(original, config)).documentElement
         val profiles = root.elements("profile")
-        assertEquals(9, profiles.size)
-        profiles.forEach { profile ->
+        profiles.forEachIndexed { index, profile ->
             val speaker = profile.child("data").child("endpoint_type", "speaker")
             val headphone = profile.child("data").child("endpoint_type", "headphone")
-            val other = profile.child("data").child("endpoint_type", "other")
-            assertEquals("11", speaker.child("dialog-enhancer-amount").attribute("value"))
-            assertEquals("7", speaker.child("dialog-enhancer-ducking").attribute("value"))
+            // 场景级参数按 profile 各自落值，而不是所有 profile 写同一套。
+            assertEquals("${index + 1}", speaker.child("dialog-enhancer-amount").attribute("value"))
+            assertEquals("${index * 10}", speaker.child("surround-boost").attribute("value"))
             assertEquals("true", speaker.child("dialog-enhancer-enable").attribute("value"))
-            assertEquals("true", speaker.child("bass-enhancer-enable").attribute("value"))
-            assertEquals("88", speaker.child("surround-boost").attribute("value"))
-            assertEquals("55", speaker.child("volmax-boost").attribute("value"))
-            assertEquals("true", speaker.child("ieq-enable").attribute("value"))
-            assertEquals("true", speaker.child("graphic-equalizer-enable").attribute("value"))
-            assertEquals("false", speaker.child("volume-leveler-enable").attribute("value"))
-            assertEquals("false", speaker.child("hearing-protection-enable").attribute("value"))
+            assertEquals("${100 + index}", headphone.child("dialog-enhancer-amount").attribute("value"))
             assertEquals("true", headphone.child("virtual-bass-process-enable").attribute("value"))
-            assertEquals("false", other.child("dialog-enhancer-enable").attribute("value"))
-            assertEquals("0", other.child("surround-boost").attribute("value"))
-            assertEquals("false", other.child("virtualizer-enable").attribute("value"))
         }
-
-        val tunings = root.elements("tuning")
-        val speakers = tunings.filter { it.attribute("endpoint_type") == "speaker" }
-        assertEquals(2, speakers.size)
-        speakers.forEach { tuning ->
-            val data = tuning.child("data")
-            assertEquals("77", data.child("bass-enhancer-boost").attribute("value"))
-            assertEquals("3", data.child("virtual-bass-mode").attribute("value"))
-            assertEquals("true", data.child("bass-extraction-enable").attribute("value"))
-            assertEquals("false", data.child("regulator-enable").attribute("value"))
-            assertEquals("false", data.child("bass-mbdrc-enable").attribute("value"))
-            assertBands(data.child("audio-optimizer-bands"), speakerBands)
-        }
-        val headphone = tunings.single { it.attribute("endpoint_type") == "headphone" }
-        assertEquals("2", headphone.child("data").child("virtual-bass-mode").attribute("value"))
-        assertBands(headphone.child("data").child("audio-optimizer-bands"), configuration.headphone.eqBands)
-        val other = tunings.single { it.attribute("endpoint_type") == "other" }
-        assertEquals("false", other.child("data").child("audio-optimizer-enable").attribute("value"))
-        assertBands(other.child("data").child("audio-optimizer-bands"), defaultEqBands())
+        // 首尾两个场景的值必须不同，证明确实按场景分开写入。
+        val first = profiles.first().child("data").child("endpoint_type", "speaker")
+            .child("dialog-enhancer-amount").attribute("value")
+        val last = profiles.last().child("data").child("endpoint_type", "speaker")
+            .child("dialog-enhancer-amount").attribute("value")
+        assertNotEquals(first, last)
     }
 
     @Test
-    fun preservesDeviceIdsVersionsAndRouting() {
-        val before = parse(original).documentElement
-        val after = parse(DolbyXmlEngine.apply(original, configuration)).documentElement
-        assertEquals(before.child("format_version").attribute("major"), after.child("format_version").attribute("major"))
-        assertEquals(before.child("tool_version").attribute("minor"), after.child("tool_version").attribute("minor"))
-        assertEquals(deviceIds(before), deviceIds(after))
-        assertEquals(routing(before), routing(after))
+    fun writesTuningParametersToEveryTuningRegardlessOfScene() {
+        val base = DolbyXmlEngine.read(original)
+        val speakerTuning = base.speakerTuning.copy(bassBoost = 77.0, bassWidth = 19.0)
+        val headphoneTuning = base.headphoneTuning.copy(bassBoost = 33.0)
+        val config = base.copy(speakerTuning = speakerTuning, headphoneTuning = headphoneTuning)
+
+        val root = parse(DolbyXmlEngine.apply(original, config)).documentElement
+        val speakerTunings = root.elements("tuning").filter { it.attribute("endpoint_type") == "speaker" }
+        assertTrue(speakerTunings.isNotEmpty())
+        speakerTunings.forEach { tuning ->
+            val data = tuning.child("data")
+            assertEquals("77", data.child("bass-enhancer-boost").attribute("value"))
+            assertEquals("19", data.child("bass-enhancer-width").attribute("value"))
+            assertEquals("3", data.child("virtual-bass-mode").attribute("value"))
+            assertBands(data.child("audio-optimizer-bands"), speakerTuning.eqBands)
+        }
+        val headphoneTunings = root.elements("tuning").filter { it.attribute("endpoint_type") == "headphone" }
+        headphoneTunings.forEach { tuning ->
+            assertEquals("33", tuning.child("data").child("bass-enhancer-boost").attribute("value"))
+        }
+    }
+
+    @Test
+    fun preservesVirtualBassFoundationValuesInsteadOfZeroingThem() {
+        val before = firstSpeakerTuningData(parse(original).documentElement)
+        val base = DolbyXmlEngine.read(original)
+        val root = parse(DolbyXmlEngine.apply(original, base)).documentElement
+        val after = firstSpeakerTuningData(root)
+        listOf(
+            "virtual-bass-harmgains",
+            "virtual-bass-hybgains",
+            "virtual-bass-mix-frequency",
+            "virtual-bass-rolloff-gain",
+            "virtual-bass-blend-linear-gain",
+            "virtual-bass-slope-gain",
+        ).forEach { tag ->
+            assertEquals(tag, before.child(tag).attribute("value"), after.child(tag).attribute("value"))
+        }
     }
 
     @Test
     fun forcesGlobalIeqGeqAndPeakValuesOnEveryEndpoint() {
-        val root = parse(DolbyXmlEngine.apply(original, configuration)).documentElement
+        val base = DolbyXmlEngine.read(original)
+        val root = parse(DolbyXmlEngine.apply(original, base)).documentElement
         val endpoints = root.descendants("endpoint_type")
         assertEquals(27, endpoints.size)
         endpoints.forEach { endpoint ->
@@ -137,34 +119,42 @@ class DolbyXmlEngineTest {
     }
 
     @Test
-    fun disablesUnusedIeqAndGeqPresets() {
-        val root = parse(DolbyXmlEngine.apply(original, configuration)).documentElement
-        root.descendants("band_ieq").forEach { assertEquals("0", it.attribute("target")) }
-        root.descendants("band_geq").forEach { assertEquals("0", it.attribute("gain")) }
-        assertEquals(60, root.descendants("band_ieq").size)
-        assertEquals(180, root.descendants("band_geq").size)
+    fun globalUnifiedMirrorsSpeakerSceneToHeadphone() {
+        val base = DolbyXmlEngine.read(original)
+        val config = base.copy(
+            profiles = base.profiles.map { profile ->
+                profile.copy(
+                    speaker = profile.speaker.copy(vocalEnhancement = 11.0),
+                    headphone = profile.headphone.copy(vocalEnhancement = 22.0),
+                )
+            },
+            globalUnified = true,
+        )
+        val root = parse(DolbyXmlEngine.apply(original, config)).documentElement
+        root.elements("profile").forEach { profile ->
+            val speaker = profile.child("data").child("endpoint_type", "speaker")
+            val headphone = profile.child("data").child("endpoint_type", "headphone")
+            assertEquals("11", speaker.child("dialog-enhancer-amount").attribute("value"))
+            // 全局统一：耳机沿用扬声器场景参数。
+            assertEquals("11", headphone.child("dialog-enhancer-amount").attribute("value"))
+        }
     }
 
     @Test
-    fun roundTripsGeneratedConfiguration() {
-        val generated = DolbyXmlEngine.apply(original, configuration)
-        val result = DolbyXmlEngine.read(generated)
-        assertEquals(configuration.speaker, result.speaker)
-        assertEquals(configuration.headphone, result.headphone)
-    }
-
-    @Test
-    fun exposesOptionalMetadataWithoutChangingXml() {
-        val metadata = DolbyXmlEngine.metadata(original, "Test Device", "test/fingerprint")
-        assertEquals(9, metadata.profileIds.size)
-        assertTrue(metadata.endpointIds.contains("3:headphone"))
-        assertEquals(4, metadata.tuningNames.size)
-        assertTrue(metadata.tuningNames.any { it.contains("internal_speaker") })
+    fun preservesDeviceIdsVersionsAndRouting() {
+        val before = parse(original).documentElement
+        val base = DolbyXmlEngine.read(original)
+        val after = parse(DolbyXmlEngine.apply(original, base)).documentElement
+        assertEquals(before.child("format_version").attribute("major"), after.child("format_version").attribute("major"))
+        assertEquals(before.child("tool_version").attribute("minor"), after.child("tool_version").attribute("minor"))
+        assertEquals(deviceIds(before), deviceIds(after))
+        assertEquals(routing(before), routing(after))
     }
 
     @Test
     fun rejectsEntitiesInsteadOfResolvingThem() {
-        val malicious = "<!DOCTYPE device_data [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>" + original.substringAfter("<device_data").let { "<device_data$it" }
+        val malicious = "<!DOCTYPE device_data [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>" +
+            original.substringAfter("<device_data").let { "<device_data$it" }
         assertThrows(IllegalArgumentException::class.java) { DolbyXmlEngine.read(malicious) }
     }
 
@@ -177,7 +167,8 @@ class DolbyXmlEngineTest {
         System.setProperty(property, AndroidLikeDocumentBuilderFactory::class.java.name)
         try {
             val result = DolbyXmlEngine.read(original)
-            assertEquals(10, result.speaker.eqBands.size)
+            assertEquals(9, result.profiles.size)
+            assertEquals(10, result.speakerTuning.eqBands.size)
         } finally {
             if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
         }
@@ -186,9 +177,12 @@ class DolbyXmlEngineTest {
     @Test
     fun rejectsCrossedVirtualBassBands() {
         assertThrows(IllegalArgumentException::class.java) {
-            OutputConfiguration(sourceBandLow = 200.0, sourceBandHigh = 100.0)
+            TuningParameters(sourceBandLow = 200.0, sourceBandHigh = 100.0)
         }
     }
+
+    private fun firstSpeakerTuningData(root: Element): Element =
+        root.elements("tuning").first { it.attribute("endpoint_type") == "speaker" }.child("data")
 
     private fun assertBands(container: Element, expected: List<EqBandConfiguration>) {
         val bands = container.elements("band_optimizer")
@@ -210,8 +204,6 @@ class DolbyXmlEngineTest {
     private fun routing(root: Element): List<String> = root.descendants("mix_matrix").map { matrix ->
         matrix.elements("element").joinToString(";") { it.attribute("value") }
     }
-
-    private fun peakValues(root: Element): List<String> = root.descendants("peak-value").map { it.attribute("value") }
 
     private fun Element.children() = (0 until childNodes.length)
         .map { childNodes.item(it) }
@@ -245,7 +237,7 @@ class AndroidLikeDocumentBuilderFactory : DocumentBuilderFactory() {
     override fun isIgnoringElementContentWhitespace(): Boolean = base.isIgnoringElementContentWhitespace
     override fun setExpandEntityReferences(expand: Boolean) { base.isExpandEntityReferences = expand }
     override fun isExpandEntityReferences(): Boolean = base.isExpandEntityReferences
-    override fun setIgnoringComments(ignoreComments: Boolean) { base.isIgnoringComments = ignoreComments }
+    override fun setIgnoringComments(ignore: Boolean) { base.isIgnoringComments = ignore }
     override fun isIgnoringComments(): Boolean = base.isIgnoringComments
     override fun setCoalescing(coalescing: Boolean) { base.isCoalescing = coalescing }
     override fun isCoalescing(): Boolean = base.isCoalescing

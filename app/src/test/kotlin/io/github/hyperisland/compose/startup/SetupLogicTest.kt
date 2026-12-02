@@ -6,22 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class DeviceCompatibilityTest {
-    @Test
-    fun acceptsXiaomiRedmiAndPocoIdentities() {
-        assertTrue(DeviceCompatibility.isSupported("Xiaomi", "Xiaomi"))
-        assertTrue(DeviceCompatibility.isSupported("Xiaomi", "Redmi"))
-        assertTrue(DeviceCompatibility.isSupported("Xiaomi", "POCO"))
-        assertTrue(DeviceCompatibility.isSupported(null, " redmi "))
-    }
-
-    @Test
-    fun rejectsOtherOrEmptyIdentities() {
-        assertFalse(DeviceCompatibility.isSupported("Google", "Pixel"))
-        assertFalse(DeviceCompatibility.isSupported(null, "", "unknown"))
-    }
-}
-
 class DolbyChangeDetectorTest {
     private val hashA = "a".repeat(64)
     private val hashB = "b".repeat(64)
@@ -90,12 +74,14 @@ class RootProbeParserTest {
     fun parsesDolbyMetadataAndDigest() {
         val digest = "a".repeat(64)
         val result = RootProbeParser.parseDolby(
-            "STATE=OK\nMTIME=1700000000\nSIZE=4096\nSHA256=$digest\n",
+            "STATE=OK\nPATH=/vendor/etc/dolby/dax-default-spatializer.xml\n" +
+                "MTIME=1700000000\nSIZE=4096\nSHA256=$digest\n",
         )
         assertEquals(DolbyProbeState.OK, result.state)
         assertEquals(1_700_000_000L, result.snapshot?.modifiedEpochSeconds)
         assertEquals(4_096L, result.snapshot?.sizeBytes)
         assertEquals(digest, result.snapshot?.sha256)
+        assertEquals("/vendor/etc/dolby/dax-default-spatializer.xml", result.path)
     }
 
     @Test

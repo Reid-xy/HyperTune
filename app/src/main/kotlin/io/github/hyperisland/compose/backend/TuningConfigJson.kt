@@ -8,8 +8,19 @@ internal object TuningConfigJson {
     fun export(configuration: TuningConfiguration, device: DeviceMetadata? = null): String {
         val root = JSONObject()
             .put("type", "HyperTune audio parameters")
-            .put("speaker", writeOutput(configuration.speaker))
-            .put("headphone", writeOutput(configuration.headphone))
+            .put("global_unified", configuration.globalUnified)
+            .put("profiles", JSONArray().apply {
+                configuration.profiles.forEach { profile ->
+                    put(JSONObject()
+                        .put("id", profile.id)
+                        .put("name", profile.name)
+                        .put("group", profile.group)
+                        .put("speaker", writeScene(profile.speaker))
+                        .put("headphone", writeScene(profile.headphone)))
+                }
+            })
+            .put("speaker_tuning", writeTuning(configuration.speakerTuning))
+            .put("headphone_tuning", writeTuning(configuration.headphoneTuning))
         if (device != null) {
             root.put("device", JSONObject()
                 .put("model", device.model)
@@ -26,19 +37,56 @@ internal object TuningConfigJson {
         require(text.length <= 1024 * 1024) { "分享配置超过 1 MiB" }
         val root = JSONObject(text)
         require(root.optString("type") == "HyperTune audio parameters") { "不是 HyperTune 调音配置" }
+        val profilesJson = root.getJSONArray("profiles")
+        require(profilesJson.length() > 0) { "分享配置缺少 Profile" }
+        val profiles = (0 until profilesJson.length()).map { index ->
+            val profile = profilesJson.getJSONObject(index)
+            ProfileConfiguration(
+                id = profile.getString("id"),
+                name = profile.getString("name"),
+                group = profile.optString("group"),
+                speaker = readScene(profile.getJSONObject("speaker")),
+                headphone = readScene(profile.getJSONObject("headphone")),
+            )
+        }
         return TuningConfiguration(
-            speaker = readOutput(root.getJSONObject("speaker")),
-            headphone = readOutput(root.getJSONObject("headphone")),
+            profiles = profiles,
+            speakerTuning = readTuning(root.getJSONObject("speaker_tuning")),
+            headphoneTuning = readTuning(root.getJSONObject("headphone_tuning")),
+            globalUnified = root.optBoolean("global_unified", false),
         )
     }
 
-    private fun writeOutput(output: OutputConfiguration): JSONObject {
+    private fun writeScene(scene: SceneParameters): JSONObject {
         val json = JSONObject()
-        booleanFields.forEach { (key, getter) -> json.put(key, getter(output)) }
-        numberFields.forEach { (key, getter) -> json.put(key, getter(output)) }
-        json.put("virtual_bass_mode", output.virtualBassMode)
+        sceneBooleanFields.forEach { (key, getter) -> json.put(key, getter(scene)) }
+        sceneNumberFields.forEach { (key, getter) -> json.put(key, getter(scene)) }
+        return json
+    }
+
+    private fun readScene(json: JSONObject): SceneParameters {
+        fun boolean(key: String): Boolean = json.getBoolean(key)
+        fun number(key: String): Double = json.getDouble(key)
+        return SceneParameters(
+            dialogueEnhancement = boolean("dialogue_enhancement"),
+            vocalEnhancement = number("vocal_enhancement"),
+            dialogueDucking = number("dialogue_ducking"),
+            bassEnhancement = boolean("bass_enhancement"),
+            virtualBass = boolean("virtual_bass"),
+            surroundEnhancement = boolean("surround_enhancement"),
+            surroundStrength = number("surround_strength"),
+            virtualSurround = boolean("virtual_surround"),
+            volumeBoost = boolean("volume_boost"),
+            maxLoudness = number("max_loudness"),
+        )
+    }
+
+    private fun writeTuning(tuning: TuningParameters): JSONObject {
+        val json = JSONObject()
+        tuningNumberFields.forEach { (key, getter) -> json.put(key, getter(tuning)) }
+        json.put("virtual_bass_mode", tuning.virtualBassMode)
         json.put("audio_optimizer", JSONArray().apply {
-            output.eqBands.forEach { band ->
+            tuning.eqBands.forEach { band ->
                 put(JSONObject()
                     .put("frequency", band.frequency)
                     .put("gain_left", band.gainLeft)
@@ -48,10 +96,8 @@ internal object TuningConfigJson {
         return json
     }
 
-    private fun readOutput(json: JSONObject): OutputConfiguration {
-        val values = mutableMapOf<String, Any>()
-        booleanFields.forEach { (key, _) -> values[key] = json.getBoolean(key) }
-        numberFields.forEach { (key, _) -> values[key] = json.getDouble(key) }
+    private fun readTuning(json: JSONObject): TuningParameters {
+        fun number(key: String): Double = json.getDouble(key)
         val bandsJson = json.getJSONArray("audio_optimizer")
         require(bandsJson.length() == 10) { "分享配置必须恰好包含 10 个 EQ 频段" }
         val bands = (0 until bandsJson.length()).map { index ->
@@ -62,18 +108,11 @@ internal object TuningConfigJson {
                 gainRight = band.getDouble("gain_right"),
             )
         }
-        fun boolean(key: String): Boolean = values.getValue(key) as Boolean
-        fun number(key: String): Double = values.getValue(key) as Double
-        return OutputConfiguration(
-            dialogueEnhancement = boolean("dialogue_enhancement"),
-            vocalEnhancement = number("vocal_enhancement"),
-            dialogueDucking = number("dialogue_ducking"),
-            bassEnhancement = boolean("bass_enhancement"),
+        return TuningParameters(
             bassBoost = number("bass_boost"),
             bassWidth = number("bass_width"),
             bassEnhancerCutoff = number("bass_enhancer_cutoff"),
             bassExtractionCutoff = number("bass_extraction_cutoff"),
-            virtualBass = boolean("virtual_bass"),
             virtualBassGain = number("virtual_bass_gain"),
             harmonic2 = number("harmonic_2"),
             harmonic3 = number("harmonic_3"),
@@ -83,46 +122,44 @@ internal object TuningConfigJson {
             mixBandLow = number("mix_band_low"),
             mixBandHigh = number("mix_band_high"),
             virtualBassMode = json.getInt("virtual_bass_mode"),
-            surroundEnhancement = boolean("surround_enhancement"),
-            surroundStrength = number("surround_strength"),
-            virtualSurround = boolean("virtual_surround"),
             frontAngle = number("front_angle"),
             heightAngle = number("height_angle"),
             surroundAngle = number("surround_angle"),
-            volumeBoost = boolean("volume_boost"),
-            maxLoudness = number("max_loudness"),
             eqBands = bands,
         )
     }
 
-    private val booleanFields = listOf<Pair<String, (OutputConfiguration) -> Boolean>>(
-        "dialogue_enhancement" to OutputConfiguration::dialogueEnhancement,
-        "bass_enhancement" to OutputConfiguration::bassEnhancement,
-        "virtual_bass" to OutputConfiguration::virtualBass,
-        "surround_enhancement" to OutputConfiguration::surroundEnhancement,
-        "virtual_surround" to OutputConfiguration::virtualSurround,
-        "volume_boost" to OutputConfiguration::volumeBoost,
+    private val sceneBooleanFields = listOf<Pair<String, (SceneParameters) -> Boolean>>(
+        "dialogue_enhancement" to SceneParameters::dialogueEnhancement,
+        "bass_enhancement" to SceneParameters::bassEnhancement,
+        "virtual_bass" to SceneParameters::virtualBass,
+        "surround_enhancement" to SceneParameters::surroundEnhancement,
+        "virtual_surround" to SceneParameters::virtualSurround,
+        "volume_boost" to SceneParameters::volumeBoost,
     )
 
-    private val numberFields = listOf<Pair<String, (OutputConfiguration) -> Double>>(
-        "vocal_enhancement" to OutputConfiguration::vocalEnhancement,
-        "dialogue_ducking" to OutputConfiguration::dialogueDucking,
-        "bass_boost" to OutputConfiguration::bassBoost,
-        "bass_width" to OutputConfiguration::bassWidth,
-        "bass_enhancer_cutoff" to OutputConfiguration::bassEnhancerCutoff,
-        "bass_extraction_cutoff" to OutputConfiguration::bassExtractionCutoff,
-        "virtual_bass_gain" to OutputConfiguration::virtualBassGain,
-        "harmonic_2" to OutputConfiguration::harmonic2,
-        "harmonic_3" to OutputConfiguration::harmonic3,
-        "harmonic_4" to OutputConfiguration::harmonic4,
-        "source_band_low" to OutputConfiguration::sourceBandLow,
-        "source_band_high" to OutputConfiguration::sourceBandHigh,
-        "mix_band_low" to OutputConfiguration::mixBandLow,
-        "mix_band_high" to OutputConfiguration::mixBandHigh,
-        "surround_strength" to OutputConfiguration::surroundStrength,
-        "front_angle" to OutputConfiguration::frontAngle,
-        "height_angle" to OutputConfiguration::heightAngle,
-        "surround_angle" to OutputConfiguration::surroundAngle,
-        "max_loudness" to OutputConfiguration::maxLoudness,
+    private val sceneNumberFields = listOf<Pair<String, (SceneParameters) -> Double>>(
+        "vocal_enhancement" to SceneParameters::vocalEnhancement,
+        "dialogue_ducking" to SceneParameters::dialogueDucking,
+        "surround_strength" to SceneParameters::surroundStrength,
+        "max_loudness" to SceneParameters::maxLoudness,
+    )
+
+    private val tuningNumberFields = listOf<Pair<String, (TuningParameters) -> Double>>(
+        "bass_boost" to TuningParameters::bassBoost,
+        "bass_width" to TuningParameters::bassWidth,
+        "bass_enhancer_cutoff" to TuningParameters::bassEnhancerCutoff,
+        "bass_extraction_cutoff" to TuningParameters::bassExtractionCutoff,
+        "virtual_bass_gain" to TuningParameters::virtualBassGain,
+        "harmonic_2" to TuningParameters::harmonic2,
+        "harmonic_3" to TuningParameters::harmonic3,
+        "harmonic_4" to TuningParameters::harmonic4,
+        "source_band_low" to TuningParameters::sourceBandLow,
+        "source_band_high" to TuningParameters::sourceBandHigh,
+        "mix_band_low" to TuningParameters::mixBandLow,
+        "mix_band_high" to TuningParameters::mixBandHigh,
+        "front_angle" to TuningParameters::frontAngle,
+        "height_angle" to TuningParameters::heightAngle,
+        "surround_angle" to TuningParameters::surroundAngle,
     )
 }

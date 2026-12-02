@@ -17,28 +17,53 @@ import org.xml.sax.InputSource
 
 /**
  * 只修改 DAX 参数节点，不用正则跨段替换。设备 ID、版本、端点声明、输出路由矩阵保持原样。
- * 所有 Profile 的 speaker/headphone 使用同一套对应输出参数；other 端点全部旁路。
+ *
+ * 维度划分：
+ * - 场景级参数（dialog-*、bass-enhancer-enable、virtual-bass-process-enable、
+ *   surround-decoder-enable、surround-boost、virtualizer-enable、volmax-boost）按 Profile 独立读写，
+ *   写回时只改命中目标 id 的 profile。
+ * - Tuning 级参数（bass-boost、虚拟低音细节、环绕角度、EQ）一套写所有 tuning，不跟场景走。
  */
 internal object DolbyXmlEngine {
     private val protectedEndpointValues = setOf("include", "peak-value", "calibration-boost")
-    private val protectedTuningValues = setOf("output-mode", "audio-optimizer-bands")
+    private val protectedTuningValues = setOf(
+        "output-mode",
+        "audio-optimizer-bands",
+        // 虚拟低音地基参数：旧版会被 neutralizeValue 归零，导致 UI 滑块在谐波全零的地基上调，
+        // 效果明显偏弱。这里保留原厂值，让其与其它音效参数一样正常参与处理。
+        "virtual-bass-harmgains",
+        "virtual-bass-hybgains",
+        "virtual-bass-mix-frequency",
+        "virtual-bass-rolloff-gain",
+        "virtual-bass-blend-linear-gain",
+        "virtual-bass-slope-gain",
+    )
 
     fun read(xml: String): TuningConfiguration {
         val document = parse(xml)
         val root = document.documentElement
         require(root.tagName == "device_data") { "不是有效的 DAX device_data 配置" }
-        val profiles = root.children("profile")
-        require(profiles.isNotEmpty()) { "XML 中没有 Profile" }
-        val custom = profiles.firstOrNull { it.attr("id") == "3" } ?: profiles.first()
+        val xmlProfiles = root.children("profile")
+        require(xmlProfiles.isNotEmpty()) { "XML 中没有 Profile" }
         val tunings = root.children("tuning")
+        val profiles = xmlProfiles.map { profile ->
+            val data = profile.child("data")
+            fun endpoint(id: String) = data?.children("endpoint_type")
+                ?.firstOrNull { it.attr("id") == id }
+            ProfileConfiguration(
+                id = profile.attr("id"),
+                name = profile.attr("name"),
+                group = profile.attr("group"),
+                speaker = readScene(endpoint("speaker")),
+                headphone = readScene(endpoint("headphone")),
+            )
+        }
         val speakerTuning = tunings.firstOrNull { it.attr("endpoint_type") == "speaker" }
         val headphoneTuning = tunings.firstOrNull { it.attr("endpoint_type") == "headphone" }
-        require(speakerTuning != null && headphoneTuning != null) {
-            "XML 缺少外放或耳机 tuning，已停止解析以避免误写其他端点"
-        }
         return TuningConfiguration(
-            speaker = readOutput(custom, "speaker", speakerTuning),
-            headphone = readOutput(custom, "headphone", headphoneTuning),
+            profiles = profiles,
+            speakerTuning = readTuning(speakerTuning?.child("data")),
+            headphoneTuning = readTuning(headphoneTuning?.child("data")),
         )
     }
 
@@ -69,32 +94,46 @@ internal object DolbyXmlEngine {
         val document = parse(originalXml)
         val root = document.documentElement
         require(root.tagName == "device_data") { "不是有效的 DAX device_data 配置" }
-        val profiles = root.children("profile")
+        val xmlProfiles = root.children("profile")
         val tunings = root.children("tuning")
-        require(profiles.isNotEmpty()) { "XML 中没有 Profile" }
-        require(tunings.any { it.attr("endpoint_type") == "speaker" }) { "XML 缺少外放 tuning" }
-        require(tunings.any { it.attr("endpoint_type") == "headphone" }) { "XML 缺少耳机 tuning" }
+        require(xmlProfiles.isNotEmpty()) { "XML 中没有 Profile" }
 
         // 项目仅使用 audio-optimizer；IEQ/GEQ 保留结构，但目标与增益全部归零。
         root.descendants("band_ieq").forEach { it.setAttribute("target", "0") }
         root.descendants("band_geq").forEach { it.setAttribute("gain", "0") }
 
-        profiles.forEach { profile ->
-            val data = profile.child("data") ?: return@forEach
+        val unified = configuration.globalUnified
+        xmlProfiles.forEach { xmlProfile ->
+            val data = xmlProfile.child("data") ?: return@forEach
+            // 按 id 精确匹配目标场景；导入配置缺少该场景时回退到第一个，避免留下旧值。
+            val scene = configuration.profiles.firstOrNull { it.id == xmlProfile.attr("id") }
+                ?: configuration.profiles.first()
             data.elementChildren().filterNot { it.tagName == "endpoint_type" }.forEach(::neutralizeValue)
             data.children("endpoint_type").forEach { endpoint ->
                 when (endpoint.attr("id")) {
-                    "speaker" -> writeEndpoint(endpoint, configuration.speaker)
-                    "headphone" -> writeEndpoint(endpoint, configuration.headphone)
+                    "speaker" -> writeScene(endpoint, scene.speaker)
+                    "headphone" -> writeScene(endpoint, if (unified) scene.speaker else scene.headphone)
                     else -> neutralizeEndpoint(endpoint)
                 }
             }
         }
 
+        // tuning 与场景无关：同一套参数写入所有同类型 tuning。
+        val speakerBass = configuration.profiles.any { it.speaker.bassEnhancement }
+        val headphoneBass = configuration.profiles.any {
+            (if (unified) it.speaker else it.headphone).bassEnhancement
+        }
         tunings.forEach { tuning ->
             when (tuning.attr("endpoint_type")) {
-                "speaker" -> writeTuning(document, tuning, configuration.speaker, isSpeaker = true)
-                "headphone" -> writeTuning(document, tuning, configuration.headphone, isSpeaker = false)
+                "speaker" -> writeTuning(
+                    document, tuning, configuration.speakerTuning,
+                    isSpeaker = true, bassEnabled = speakerBass,
+                )
+                "headphone" -> writeTuning(
+                    document, tuning,
+                    if (unified) configuration.speakerTuning else configuration.headphoneTuning,
+                    isSpeaker = false, bassEnabled = headphoneBass,
+                )
                 else -> neutralizeTuning(document, tuning)
             }
         }
@@ -110,47 +149,49 @@ internal object DolbyXmlEngine {
         return serialize(document)
     }
 
-    private fun readOutput(profile: Element, endpointId: String, tuning: Element): OutputConfiguration {
-        val endpoint = profile.child("data")?.children("endpoint_type")
-            ?.firstOrNull { it.attr("id") == endpointId }
-        val data = tuning.child("data")
-        fun endpointValue(tag: String): Double = endpoint?.child(tag)?.numberAttr("value") ?: 0.0
-        fun endpointBoolean(tag: String): Boolean = endpoint?.child(tag)?.booleanAttr("value") == true
-        fun tuningValue(tag: String): Double = data?.child(tag)?.numberAttr("value") ?: 0.0
+    private fun readScene(endpoint: Element?): SceneParameters {
+        fun value(tag: String): Double = endpoint?.child(tag)?.numberAttr("value") ?: 0.0
+        fun flag(tag: String): Boolean = endpoint?.child(tag)?.booleanAttr("value") == true
+        val volmax = value("volmax-boost")
+        return SceneParameters(
+            dialogueEnhancement = flag("dialog-enhancer-enable"),
+            vocalEnhancement = value("dialog-enhancer-amount"),
+            dialogueDucking = value("dialog-enhancer-ducking"),
+            bassEnhancement = flag("bass-enhancer-enable"),
+            virtualBass = flag("virtual-bass-process-enable"),
+            surroundEnhancement = flag("surround-decoder-enable"),
+            surroundStrength = value("surround-boost"),
+            virtualSurround = flag("virtualizer-enable"),
+            volumeBoost = volmax != 0.0,
+            maxLoudness = volmax,
+        )
+    }
+
+    private fun readTuning(data: Element?): TuningParameters {
+        fun value(tag: String): Double = data?.child(tag)?.numberAttr("value") ?: 0.0
+        val subgains = data?.child("virtual-bass-subgains")
         val source = data?.child("virtual-bass-src-freqs")
         val mix = data?.child("virtual-bass-mix-freqs")
-        val harmonics = data?.child("virtual-bass-subgains")
-        val optimizerBands = data?.child("audio-optimizer-bands")?.children("band_optimizer").orEmpty()
-        return OutputConfiguration(
-            dialogueEnhancement = endpointBoolean("dialog-enhancer-enable"),
-            vocalEnhancement = endpointValue("dialog-enhancer-amount"),
-            dialogueDucking = endpointValue("dialog-enhancer-ducking"),
-            bassEnhancement = endpointBoolean("bass-enhancer-enable") ||
-                data?.child("bass-extraction-enable")?.booleanAttr("value") == true,
-            bassBoost = tuningValue("bass-enhancer-boost"),
-            bassWidth = tuningValue("bass-enhancer-width"),
-            bassEnhancerCutoff = tuningValue("bass-enhancer-cutoff-frequency"),
-            bassExtractionCutoff = tuningValue("bass-extraction-cutoff-frequency"),
-            virtualBass = endpointBoolean("virtual-bass-process-enable"),
-            virtualBassGain = tuningValue("virtual-bass-overall-gain"),
-            harmonic2 = harmonics?.numberAttr("harmonic_2") ?: 0.0,
-            harmonic3 = harmonics?.numberAttr("harmonic_3") ?: 0.0,
-            harmonic4 = harmonics?.numberAttr("harmonic_4") ?: 0.0,
+        val mode = data?.child("virtual-bass-mode")?.numberAttr("value")?.toInt()?.coerceIn(0, 3) ?: 3
+        val bands = data?.child("audio-optimizer-bands")?.children("band_optimizer").orEmpty()
+        return TuningParameters(
+            bassBoost = value("bass-enhancer-boost"),
+            bassWidth = value("bass-enhancer-width"),
+            bassEnhancerCutoff = value("bass-enhancer-cutoff-frequency"),
+            bassExtractionCutoff = value("bass-extraction-cutoff-frequency"),
+            virtualBassGain = value("virtual-bass-overall-gain"),
+            harmonic2 = subgains?.numberAttr("harmonic_2") ?: 0.0,
+            harmonic3 = subgains?.numberAttr("harmonic_3") ?: 0.0,
+            harmonic4 = subgains?.numberAttr("harmonic_4") ?: 0.0,
             sourceBandLow = source?.numberAttr("frequency_low") ?: 20.0,
             sourceBandHigh = source?.numberAttr("frequency_high") ?: 120.0,
             mixBandLow = mix?.numberAttr("frequency_low") ?: 20.0,
             mixBandHigh = mix?.numberAttr("frequency_high") ?: 120.0,
-            virtualBassMode = data?.child("virtual-bass-mode")?.numberAttr("value")
-                ?.toInt()?.coerceIn(0, 3) ?: 3,
-            surroundEnhancement = endpointBoolean("surround-decoder-enable"),
-            surroundStrength = endpointValue("surround-boost"),
-            virtualSurround = endpointBoolean("virtualizer-enable"),
-            frontAngle = tuningValue("virtualizer-front-speaker-angle"),
-            heightAngle = tuningValue("virtualizer-height-speaker-angle"),
-            surroundAngle = tuningValue("virtualizer-surround-speaker-angle"),
-            volumeBoost = endpointValue("volmax-boost") != 0.0,
-            maxLoudness = endpointValue("volmax-boost"),
-            eqBands = readOptimizerBands(optimizerBands),
+            virtualBassMode = mode,
+            frontAngle = value("virtualizer-front-speaker-angle"),
+            heightAngle = value("virtualizer-height-speaker-angle"),
+            surroundAngle = value("virtualizer-surround-speaker-angle"),
+            eqBands = readOptimizerBands(bands),
         )
     }
 
@@ -175,18 +216,18 @@ internal object DolbyXmlEngine {
         }
     }
 
-    private fun writeEndpoint(endpoint: Element, output: OutputConfiguration) {
+    private fun writeScene(endpoint: Element, scene: SceneParameters) {
         endpoint.elementChildren().forEach { element ->
             when (element.tagName) {
-                "dialog-enhancer-enable" -> element.value(output.dialogueEnhancement)
-                "dialog-enhancer-amount" -> element.value(output.vocalEnhancement)
-                "dialog-enhancer-ducking" -> element.value(output.dialogueDucking)
-                "bass-enhancer-enable" -> element.value(output.bassEnhancement)
-                "virtual-bass-process-enable" -> element.value(output.virtualBass)
-                "surround-decoder-enable" -> element.value(output.surroundEnhancement)
-                "surround-boost" -> element.value(output.surroundStrength)
-                "virtualizer-enable" -> element.value(output.virtualSurround)
-                "volmax-boost" -> element.value(if (output.volumeBoost) output.maxLoudness else 0.0)
+                "dialog-enhancer-enable" -> element.value(scene.dialogueEnhancement)
+                "dialog-enhancer-amount" -> element.value(scene.vocalEnhancement)
+                "dialog-enhancer-ducking" -> element.value(scene.dialogueDucking)
+                "bass-enhancer-enable" -> element.value(scene.bassEnhancement)
+                "virtual-bass-process-enable" -> element.value(scene.virtualBass)
+                "surround-decoder-enable" -> element.value(scene.surroundEnhancement)
+                "surround-boost" -> element.value(scene.surroundStrength)
+                "virtualizer-enable" -> element.value(scene.virtualSurround)
+                "volmax-boost" -> element.value(if (scene.volumeBoost) scene.maxLoudness else 0.0)
                 in protectedEndpointValues -> Unit
                 else -> neutralizeValue(element)
             }
@@ -202,37 +243,38 @@ internal object DolbyXmlEngine {
     private fun writeTuning(
         document: Document,
         tuning: Element,
-        output: OutputConfiguration,
+        parameters: TuningParameters,
         isSpeaker: Boolean,
+        bassEnabled: Boolean,
     ) {
         val data = tuning.child("data") ?: return
         data.elementChildren().forEach { element ->
             when (element.tagName) {
-                "audio-optimizer-bands" -> replaceOptimizerBands(document, element, output.eqBands)
+                "audio-optimizer-bands" -> replaceOptimizerBands(document, element, parameters.eqBands)
                 "audio-optimizer-enable" -> element.value(true)
-                "bass-enhancer-boost" -> element.value(output.bassBoost)
-                "bass-enhancer-width" -> element.value(output.bassWidth)
-                "bass-enhancer-cutoff-frequency" -> element.value(output.bassEnhancerCutoff)
-                "bass-extraction-cutoff-frequency" -> element.value(output.bassExtractionCutoff)
-                "bass-extraction-enable" -> element.value(output.bassEnhancement)
-                "virtual-bass-mode" -> element.value(if (isSpeaker) 3 else output.virtualBassMode)
-                "virtual-bass-overall-gain" -> element.value(output.virtualBassGain)
+                "bass-enhancer-boost" -> element.value(parameters.bassBoost)
+                "bass-enhancer-width" -> element.value(parameters.bassWidth)
+                "bass-enhancer-cutoff-frequency" -> element.value(parameters.bassEnhancerCutoff)
+                "bass-extraction-cutoff-frequency" -> element.value(parameters.bassExtractionCutoff)
+                "bass-extraction-enable" -> element.value(bassEnabled)
+                "virtual-bass-mode" -> element.value(if (isSpeaker) 3 else parameters.virtualBassMode)
+                "virtual-bass-overall-gain" -> element.value(parameters.virtualBassGain)
                 "virtual-bass-src-freqs" -> {
-                    element.setAttribute("frequency_low", number(output.sourceBandLow))
-                    element.setAttribute("frequency_high", number(output.sourceBandHigh))
+                    element.setAttribute("frequency_low", number(parameters.sourceBandLow))
+                    element.setAttribute("frequency_high", number(parameters.sourceBandHigh))
                 }
                 "virtual-bass-mix-freqs" -> {
-                    element.setAttribute("frequency_low", number(output.mixBandLow))
-                    element.setAttribute("frequency_high", number(output.mixBandHigh))
+                    element.setAttribute("frequency_low", number(parameters.mixBandLow))
+                    element.setAttribute("frequency_high", number(parameters.mixBandHigh))
                 }
                 "virtual-bass-subgains" -> {
-                    element.setAttribute("harmonic_2", number(output.harmonic2))
-                    element.setAttribute("harmonic_3", number(output.harmonic3))
-                    element.setAttribute("harmonic_4", number(output.harmonic4))
+                    element.setAttribute("harmonic_2", number(parameters.harmonic2))
+                    element.setAttribute("harmonic_3", number(parameters.harmonic3))
+                    element.setAttribute("harmonic_4", number(parameters.harmonic4))
                 }
-                "virtualizer-front-speaker-angle" -> element.value(output.frontAngle)
-                "virtualizer-height-speaker-angle" -> element.value(output.heightAngle)
-                "virtualizer-surround-speaker-angle" -> element.value(output.surroundAngle)
+                "virtualizer-front-speaker-angle" -> element.value(parameters.frontAngle)
+                "virtualizer-height-speaker-angle" -> element.value(parameters.heightAngle)
+                "virtualizer-surround-speaker-angle" -> element.value(parameters.surroundAngle)
                 in protectedTuningValues -> Unit
                 else -> neutralizeValue(element)
             }
@@ -243,11 +285,7 @@ internal object DolbyXmlEngine {
         val data = tuning.child("data") ?: return
         data.elementChildren().forEach { element ->
             when (element.tagName) {
-                "audio-optimizer-bands" -> replaceOptimizerBands(
-                    document,
-                    element,
-                    defaultEqBands(),
-                )
+                "audio-optimizer-bands" -> replaceOptimizerBands(document, element, defaultEqBands())
                 "audio-optimizer-enable" -> element.value(false)
                 in protectedTuningValues -> Unit
                 else -> neutralizeValue(element)
@@ -262,8 +300,8 @@ internal object DolbyXmlEngine {
     ) {
         require(bands.size == 10) { "audio-optimizer 必须恰好包含 10 个频段" }
         while (container.firstChild != null) container.removeChild(container.firstChild)
-        bands.forEachIndexed { index, band ->
-            container.appendChild(document.createTextNode(if (index == 0) "\n        " else "\n        "))
+        bands.forEach { band ->
+            container.appendChild(document.createTextNode("\n        "))
             val element = document.createElement("band_optimizer")
             element.setAttribute("frequency", number(band.frequency))
             element.setAttribute("gain_left", number(band.gainLeft))

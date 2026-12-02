@@ -490,3 +490,31 @@ AI 完成全部测试、Lint（0 错误）、Debug / Release 构建、签名与�
 >
 > 这就是 HyperTune 的制作方式：**不是“AI 替代人”，而是“人把判断力交给需求，AI 把执行力交给代码”**。
 
+
+---
+
+## 阶段七：从「小米专用」到「所有杜比设备」
+
+### 第 25 轮 · 拆掉品牌围墙，加一层场景
+
+**用户原话（节选）：**
+
+> 一 移除设备检测 目前决定向所有支持杜比全景声的安卓设备开放，只需要检查用户根目录 /system/vendor/，/vendor/etc/，有没有 dolby 文件夹或者任意 .xml 文件中有没有 `<device_data>` `<format_version>` `<tool_version>` `<preset id="[]" name="detailed"` 这个代码，有就代表用户的设备支持杜比全景声
+>
+> 二 音效页现在有外放/耳机两个选择，在下面加一层。检查用户设备配置里有哪些 profile 就显示哪些……用户点哪个，下面的参数就调到哪个场景上。对了还要一个全局统一功能
+>
+> 这里有个关键点别搞混：profile（场景）里的参数按场景独立存……现在代码是所有 profile 写同一套（`profiles.forEach` 全写一遍），这个不行了。tuning 里的参数还是一套写所有 tuning，不跟场景走。tuning 是系统按硬件状态自动切的，跟 profile 不是一个维度。
+>
+> 四 修个我误伤的 bug：`DolbyXmlEngine.kt` 里那个 `neutralizeValue` 把白名单外的 tuning 参数全归零了，其中这几个归零后，UI 上的「虚拟低音」滑块是在谐波全零的地基上调的，效果弱得要死
+
+**这一轮做了什么：**
+
+- **设备检测改扫描式**：不再比对品牌白名单，改为在 `/vendor/etc`、`/system/vendor/etc`、`/odm/etc` 等目录里找 `dolby/` 目录，或任意 XML 是否含 `device_data` + `format_version` 结构。探测同时回传真实配置路径，模块就装到用户设备自己的那个路径下（`dax-default.xml` / `dax-default-spatializer.xml` / `multimedia_dolby_dax_default.xml` 都见过）。
+- **参数模型按维度拆成两层**：`SceneParameters`（端点内、跟场景走）与 `TuningParameters`（tuning 内、一套写全部）。原来的 `OutputConfiguration` 一个结构装两种语义，是小毛病不断的根源。
+- **写回改成按 id 精确匹配 profile**：`profiles.forEach` 写同一套的做法被删掉，每个 profile 只写自己的场景值；tuning 仍然统一写入，因为它对应硬件状态而非场景。
+- **音效页多一层场景选择**：在外放 / 耳机下面加一排 chip，「设备有什么就显示什么」，另加一个「全局统一」——进入时以当前场景为蓝本，避免参数跳变。
+- **修虚拟低音的地基**：`virtual-bass-harmgains`、`virtual-bass-hybgains`、`virtual-bass-mix-frequency`、`virtual-bass-rolloff-gain`、`virtual-bass-blend-linear-gain`、`virtual-bass-slope-gain` 六个参数加入保护集，不再被归零，滑块终于有了原厂地基可踩。
+
+**参考素材**：作者上传了三台设备的原厂配置——红米 Note10 Pro（9 profile / 4 tuning）、REDMI K Pad（10 profile / 21 tuning）、一加12（5 profile / 11 tuning）。三家结构差异不小，正好把「不能写死」这件事验证了一遍。
+
+版本升至 **3.0.7（versionCode 23）**，34 项测试全过。

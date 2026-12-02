@@ -41,8 +41,13 @@ internal class SetupStore(context: Context) {
             .putString(KEY_MANAGER, report.manager.manager.id)
             .putString(KEY_MANAGER_VERSION, report.manager.version.orEmpty())
             .putString(KEY_MOUNT_STRATEGY, strategy.id)
+            .putString(KEY_CONFIG_PATH, report.configPath)
             .apply()
     }
+
+    /** 设置阶段发现的真实杜比配置路径；缺失时回退到默认路径。 */
+    fun dolbyConfigPath(): String? = prefs.getString(KEY_CONFIG_PATH, null)
+        ?.takeIf(String::isNotBlank)
 
     fun selectedRootManager(): RootManager = RootManager.fromId(prefs.getString(KEY_MANAGER, null))
 
@@ -82,6 +87,7 @@ internal class SetupStore(context: Context) {
         const val KEY_MANAGER = "manager"
         const val KEY_MANAGER_VERSION = "manager_version"
         const val KEY_MOUNT_STRATEGY = "mount_strategy"
+        const val KEY_CONFIG_PATH = "config_path"
         const val KEY_BASELINE_MTIME = "baseline_mtime"
         const val KEY_BASELINE_SIZE = "baseline_size"
         const val KEY_BASELINE_SHA256 = "baseline_sha256"

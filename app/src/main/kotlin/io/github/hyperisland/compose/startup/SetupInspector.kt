@@ -40,8 +40,6 @@ internal class SetupInspector(
     }
 
     suspend fun inspectDevice(): DeviceIdentity = withContext(Dispatchers.IO) {
-        val vendorManufacturer = readProp("ro.product.vendor.manufacturer")
-        val vendorBrand = readProp("ro.product.vendor.brand")
         val productManufacturer = readProp("ro.product.manufacturer")
         val productBrand = readProp("ro.product.brand")
         val manufacturer = Build.MANUFACTURER.ifBlank { productManufacturer.orEmpty() }
@@ -59,14 +57,8 @@ internal class SetupInspector(
             marketName = marketName,
             buildFingerprint = Build.FINGERPRINT,
             buildDateUtc = readProp("ro.build.date.utc")?.toLongOrNull(),
-            supported = DeviceCompatibility.isSupported(
-                manufacturer,
-                brand,
-                vendorManufacturer,
-                vendorBrand,
-                productManufacturer,
-                productBrand,
-            ),
+            // 不再按品牌白名单限制：是否可用由杜比配置检测决定。
+            supported = true,
         )
     }
 
@@ -134,21 +126,28 @@ internal class SetupInspector(
         const val COMMAND_TIMEOUT_MILLIS = 12_000L
 
         val DOLBY_PROBE_COMMAND = """
-            FILE=/vendor/etc/dolby/dax-default.xml
-            if [ ! -e "${'$'}FILE" ]; then
+            FOUND=
+            for DIR in /vendor/etc/dolby /system/vendor/etc/dolby /vendor/etc /system/vendor/etc /odm/etc/dolby /odm/etc; do
+              [ -d "${'$'}DIR" ] || continue
+              for FILE in "${'$'}DIR"/*.xml; do
+                [ -f "${'$'}FILE" ] || continue
+                grep -q '<device_data' "${'$'}FILE" 2>/dev/null || continue
+                grep -q '<format_version' "${'$'}FILE" 2>/dev/null || continue
+                FOUND="${'$'}FILE"
+                break
+              done
+              [ -n "${'$'}FOUND" ] && break
+            done
+            if [ -z "${'$'}FOUND" ]; then
               echo STATE=MISSING
               exit 0
             fi
-            if [ ! -f "${'$'}FILE" ]; then
-              echo STATE=NOT_FILE
-              exit 0
-            fi
-            if [ ! -r "${'$'}FILE" ]; then
+            if [ ! -r "${'$'}FOUND" ]; then
               echo STATE=UNREADABLE
               exit 0
             fi
-            MTIME=$(stat -c %Y "${'$'}FILE" 2>/dev/null)
-            SIZE=$(stat -c %s "${'$'}FILE" 2>/dev/null)
+            MTIME=${'$'}(stat -c %Y "${'$'}FOUND" 2>/dev/null)
+            SIZE=${'$'}(stat -c %s "${'$'}FOUND" 2>/dev/null)
             if [ -z "${'$'}MTIME" ] || [ -z "${'$'}SIZE" ]; then
               echo STATE=STAT_ERROR
               exit 0
@@ -157,9 +156,9 @@ internal class SetupInspector(
               echo STATE=EMPTY
               exit 0
             fi
-            SHA256=$(sha256sum "${'$'}FILE" 2>/dev/null)
+            SHA256=${'$'}(sha256sum "${'$'}FOUND" 2>/dev/null)
             SHA256=${'$'}{SHA256%% *}
-            printf 'STATE=OK\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
+            printf 'STATE=OK\nPATH=%s\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' "${'$'}FOUND" "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
         """.trimIndent()
 
         val MANAGER_PROBE_COMMAND = """

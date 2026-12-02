@@ -119,36 +119,29 @@ internal fun StartupGate(
                 update(SetupCheck.ROOT, PresentationState.PASSED, root.detail)
 
                 currentCheck = SetupCheck.DEVICE
-                update(SetupCheck.DEVICE, PresentationState.RUNNING, "正在读取设备身份")
+                update(SetupCheck.DEVICE, PresentationState.RUNNING, "正在扫描杜比全景声配置")
                 val device = inspector.inspectDevice()
-                if (!device.supported) {
+                val configProbe = inspector.inspectDolbyConfig()
+                val snapshot = configProbe.snapshot
+                if (configProbe.state != DolbyProbeState.OK || snapshot == null) {
                     stop(
                         SetupCheck.DEVICE,
                         "此设备无法使用 HyperTune",
-                        "检测到 ${device.manufacturer} / ${device.brand} / ${device.model}。" +
-                            "本应用依赖小米或 Redmi 设备的杜比实现，已停止初始设置，不会修改系统。",
+                        "未在 /vendor/etc/ 或 /system/vendor/ 下检测到杜比全景声配置文件" +
+                            "（含 device_data 的 dax XML）。本应用仅适用于内置杜比全景声的安卓设备，" +
+                            "已停止初始设置，不会修改系统。",
                     )
                     return@launch
                 }
                 update(SetupCheck.DEVICE, PresentationState.PASSED, "${device.marketName} · ${device.brand}")
 
                 currentCheck = SetupCheck.CONFIG
-                update(SetupCheck.CONFIG, PresentationState.RUNNING, DOLBY_CONFIG_PATH)
-                val configProbe = inspector.inspectDolbyConfig()
-                val snapshot = configProbe.snapshot
-                if (configProbe.state != DolbyProbeState.OK || snapshot == null) {
-                    val title = if (configProbe.state == DolbyProbeState.MISSING) {
-                        "缺少必需的杜比配置"
-                    } else {
-                        "杜比配置不可用"
-                    }
-                    stop(SetupCheck.CONFIG, title, dolbyFailureMessage(configProbe))
-                    return@launch
-                }
+                val configPath = configProbe.path ?: DOLBY_CONFIG_PATH
+                update(SetupCheck.CONFIG, PresentationState.RUNNING, configPath)
                 update(
                     SetupCheck.CONFIG,
                     PresentationState.PASSED,
-                    "$DOLBY_CONFIG_PATH · ${formatBytes(snapshot.sizeBytes)}",
+                    "$configPath · ${formatBytes(snapshot.sizeBytes)}",
                 )
 
                 currentCheck = SetupCheck.TIMESTAMP
@@ -210,7 +203,7 @@ internal fun StartupGate(
                     }
                 }
 
-                val result = SetupReport(device, snapshot, assessment, manager, mount)
+                val result = SetupReport(device, snapshot, assessment, manager, mount, configPath)
                 report = result
                 if (reviewMode) {
                     store.markCompleted(result)
@@ -533,12 +526,12 @@ private fun mountDisplay(mount: MountProbe): String = buildString {
 }
 
 private fun dolbyFailureMessage(probe: DolbyConfigProbe): String = when (probe.state) {
-    DolbyProbeState.MISSING -> "未找到 $DOLBY_CONFIG_PATH。请确认设备原生支持杜比全景声，且当前 ROM 没有删除、" +
-        "移动或改名该文件。HyperTune 不会用其他机型的文件冒充原厂配置。"
-    DolbyProbeState.NOT_FILE -> "$DOLBY_CONFIG_PATH 存在，但不是普通文件，因此无法安全读取。"
-    DolbyProbeState.UNREADABLE -> "$DOLBY_CONFIG_PATH 存在，但 Root 仍无法读取。请检查 SELinux 与文件权限。"
-    DolbyProbeState.EMPTY -> "$DOLBY_CONFIG_PATH 是空文件，无法用于调音。请先从与当前系统完全匹配的原厂包恢复。"
-    DolbyProbeState.STAT_ERROR -> "文件存在，但无法取得有效的大小或修改时间。请检查 ROM 与 Root 环境后重试。"
+    DolbyProbeState.MISSING -> "未在 /vendor/etc/ 或 /system/vendor/ 下检测到杜比全景声配置文件。" +
+        "HyperTune 仅适用于内置杜比全景声的安卓设备，不会用其他机型的文件冒充原厂配置。"
+    DolbyProbeState.NOT_FILE -> "杜比配置路径存在，但不是普通文件，因此无法安全读取。"
+    DolbyProbeState.UNREADABLE -> "杜比配置存在，但 Root 仍无法读取。请检查 SELinux 与文件权限。"
+    DolbyProbeState.EMPTY -> "杜比配置文件是空文件，无法用于调音。请先从与当前系统完全匹配的原厂包恢复。"
+    DolbyProbeState.STAT_ERROR -> "配置文件存在，但无法取得有效的大小或修改时间。请检查 ROM 与 Root 环境后重试。"
     DolbyProbeState.COMMAND_ERROR -> probe.errorDetail ?: "读取文件时发生错误，请重试。"
     DolbyProbeState.OK -> "配置可用。"
 }

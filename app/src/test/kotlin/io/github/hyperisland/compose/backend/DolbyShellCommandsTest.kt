@@ -12,11 +12,12 @@ class DolbyShellCommandsTest {
         val script = DolbyShellCommands.installModule(
             sourcePath = "/data/user/0/com.hypertune.app/cache/hypertune-dax-default.xml",
             propPath = "/data/user/0/com.hypertune.app/cache/hypertune-module.prop",
+            targetRelative = "system/vendor/etc/dolby/dax-default-spatializer.xml",
         )
         assertShellSyntax("direct module install", script)
         assertTrue(script.contains("mkdir -p \"$" + "TARGET_DIR\""))
         assertTrue(script.contains("MODULE=/data/adb/modules/hypertune"))
-        assertTrue(script.contains("TARGET_DIR=\"$" + "MODULE/system/vendor/etc/dolby\""))
+        assertTrue(script.contains("TARGET='/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default-spatializer.xml'"))
         assertTrue(script.contains("module.prop"))
         assertTrue(script.contains("cmp \"$" + "TARGET\""))
         // 不再依赖任何管理器的安装命令，也不再使用 /data/local/tmp 暂存。

@@ -9,14 +9,28 @@ import org.junit.Test
 
 class TuningConfigJsonTest {
     private val configuration = TuningConfiguration(
-        speaker = OutputConfiguration(
-            dialogueEnhancement = true,
-            vocalEnhancement = 9.0,
-            bassBoost = 66.0,
-            virtualBassMode = 3,
+        profiles = listOf(
+            ProfileConfiguration(
+                id = "0",
+                name = "Dynamic",
+                group = "default",
+                speaker = SceneParameters(
+                    dialogueEnhancement = true,
+                    vocalEnhancement = 9.0,
+                    bassEnhancement = true,
+                ),
+                headphone = SceneParameters(virtualBass = true),
+            ),
+            ProfileConfiguration(
+                id = "1",
+                name = "Movie",
+                group = "default",
+                speaker = SceneParameters(surroundEnhancement = true, surroundStrength = 30.0),
+                headphone = SceneParameters(volumeBoost = true, maxLoudness = 55.0),
+            ),
         ),
-        headphone = OutputConfiguration(
-            virtualBass = true,
+        speakerTuning = TuningParameters(bassBoost = 66.0, bassWidth = 19.0),
+        headphoneTuning = TuningParameters(
             virtualBassMode = 1,
             harmonic2 = -20.0,
             harmonic3 = 10.0,
@@ -52,10 +66,17 @@ class TuningConfigJsonTest {
     }
 
     @Test
+    fun preservesGlobalUnifiedFlag() {
+        val unified = configuration.copy(globalUnified = true)
+        val restored = TuningConfigJson.import(TuningConfigJson.export(unified))
+        assertTrue(restored.globalUnified)
+    }
+
+    @Test
     fun rejectsForeignOrIncompleteJson() {
         assertThrows(Exception::class.java) { TuningConfigJson.import("{\"type\":\"other\"}") }
         val incomplete = JSONObject(TuningConfigJson.export(configuration))
-        incomplete.getJSONObject("speaker").remove("bass_boost")
+        incomplete.getJSONObject("speaker_tuning").remove("bass_boost")
         assertThrows(Exception::class.java) { TuningConfigJson.import(incomplete.toString()) }
     }
 }

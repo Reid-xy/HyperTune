@@ -6,8 +6,8 @@ internal const val MODULE_CONFIG_PATH =
 
 internal enum class SetupCheck(val title: String, val waitingDetail: String) {
     ROOT("Root 授权", "执行 id -u，只有返回 uid 0 才算授权成功"),
-    DEVICE("检测设备", "仅支持 小米 / Redmi / POCO 设备使用"),
-    CONFIG("检测杜比", "检测设备是否支持杜比全景声"),
+    DEVICE("检测杜比支持", "检测设备是否具备杜比全景声配置"),
+    CONFIG("检测杜比配置", "定位并校验杜比全景声配置文件"),
     TIMESTAMP("检测模块冲突", "检测是否存在其他第三方调音"),
     MANAGER("检测管理器", "检测设备使用的管理器"),
     MOUNT("挂载兼容", "确认可用的配置挂载方案"),
@@ -93,6 +93,7 @@ internal data class DolbyConfigProbe(
     val state: DolbyProbeState,
     val snapshot: DolbyConfigSnapshot? = null,
     val errorDetail: String? = null,
+    val path: String? = null,
 )
 
 internal data class DeviceIdentity(
@@ -135,14 +136,6 @@ internal data class ConfigChangeAssessment(
     val kind: ConfigChangeKind,
     val baselineToSave: DolbyBaseline? = null,
 )
-
-internal object DeviceCompatibility {
-    private val supportedIdentities = setOf("xiaomi", "redmi", "poco")
-
-    fun isSupported(vararg identities: String?): Boolean = identities.any { identity ->
-        identity?.trim()?.lowercase()?.let(supportedIdentities::contains) == true
-    }
-}
 
 internal object DolbyChangeDetector {
     private const val BUILD_TIME_TOLERANCE_SECONDS = 24L * 60L * 60L
@@ -212,6 +205,7 @@ internal object RootProbeParser {
                     value.length == 64 && value.all { it.isHexDigit() }
                 },
             ),
+            path = values["PATH"]?.takeIf(String::isNotBlank),
         )
     }
 
@@ -251,4 +245,5 @@ internal data class SetupReport(
     val change: ConfigChangeAssessment,
     val manager: RootManagerProbe,
     val mount: MountProbe,
+    val configPath: String,
 )

@@ -12,6 +12,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -34,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -47,8 +54,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.hyperisland.compose.backend.EqBandConfiguration
-import io.github.hyperisland.compose.backend.OutputConfiguration
+import io.github.hyperisland.compose.backend.ProfileConfiguration
+import io.github.hyperisland.compose.backend.SceneParameters
 import io.github.hyperisland.compose.backend.TuningConfiguration
+import io.github.hyperisland.compose.backend.TuningParameters
 import io.github.hyperisland.compose.component.GlassOptionPopup
 import io.github.hyperisland.compose.component.PageTabRow
 import io.github.hyperisland.compose.component.PreferenceSwitch
@@ -90,15 +99,50 @@ private val BAND_FREQS = listOf(
  * 所有带输入法的参数：滑动条固定在一个物理范围内，输入法可写入超出该范围的值，
  * 写入后原样保留，直到用户再次拖动滑动条才被滑动条位置覆盖。
  */
-internal class OutputTunerState {
+/** 场景级参数：随当前 Profile 切换；外放 / 耳机各一套。 */
+internal class SceneTunerState {
     var dialogueEnhancement by mutableStateOf(false)
+    var vocalEnhancement by mutableFloatStateOf(DEFAULT_VOCAL_ENHANCEMENT)
+    var dialogueDucking by mutableFloatStateOf(0f)
     var bassEnhancement by mutableStateOf(false)
     var virtualBass by mutableStateOf(false)
     var surroundEnhancement by mutableStateOf(false)
+    var surroundStrength by mutableFloatStateOf(0f)
     var virtualSurround by mutableStateOf(false)
     var volumeBoost by mutableStateOf(false)
-    var vocalEnhancement by mutableFloatStateOf(DEFAULT_VOCAL_ENHANCEMENT)
-    var dialogueDucking by mutableFloatStateOf(0f)
+    var maxLoudness by mutableFloatStateOf(0f)
+
+    fun load(scene: SceneParameters) {
+        dialogueEnhancement = scene.dialogueEnhancement
+        vocalEnhancement = scene.vocalEnhancement.toFloat()
+        dialogueDucking = scene.dialogueDucking.toFloat()
+        bassEnhancement = scene.bassEnhancement
+        virtualBass = scene.virtualBass
+        surroundEnhancement = scene.surroundEnhancement
+        surroundStrength = scene.surroundStrength.toFloat()
+        virtualSurround = scene.virtualSurround
+        volumeBoost = scene.volumeBoost
+        maxLoudness = scene.maxLoudness.toFloat()
+    }
+
+    fun toParameters() = SceneParameters(
+        dialogueEnhancement = dialogueEnhancement,
+        vocalEnhancement = vocalEnhancement.toDouble(),
+        dialogueDucking = dialogueDucking.toDouble(),
+        bassEnhancement = bassEnhancement,
+        virtualBass = virtualBass,
+        surroundEnhancement = surroundEnhancement,
+        surroundStrength = surroundStrength.toDouble(),
+        virtualSurround = virtualSurround,
+        volumeBoost = volumeBoost,
+        maxLoudness = maxLoudness.toDouble(),
+    )
+
+    fun reset() = load(SceneParameters())
+}
+
+/** Tuning 级参数：一套写所有 tuning，不随场景切换。 */
+internal class TuningTunerState {
     var bassBoost by mutableFloatStateOf(0f)
     var bassWidth by mutableFloatStateOf(0f)
     var bassEnhancerCutoff by mutableFloatStateOf(100f)
@@ -112,51 +156,34 @@ internal class OutputTunerState {
     var mixBandLow by mutableFloatStateOf(20f)
     var mixBandHigh by mutableFloatStateOf(120f)
     var virtualBassMode by mutableIntStateOf(3)
-    var surroundStrength by mutableFloatStateOf(0f)
     var frontAngle by mutableFloatStateOf(0f)
     var heightAngle by mutableFloatStateOf(0f)
     var surroundAngle by mutableFloatStateOf(0f)
-    var maxLoudness by mutableFloatStateOf(0f)
 
-    fun load(output: OutputConfiguration) {
-        dialogueEnhancement = output.dialogueEnhancement
-        bassEnhancement = output.bassEnhancement
-        virtualBass = output.virtualBass
-        surroundEnhancement = output.surroundEnhancement
-        virtualSurround = output.virtualSurround
-        volumeBoost = output.volumeBoost
-        vocalEnhancement = output.vocalEnhancement.toFloat()
-        dialogueDucking = output.dialogueDucking.toFloat()
-        bassBoost = output.bassBoost.toFloat()
-        bassWidth = output.bassWidth.toFloat()
-        bassEnhancerCutoff = output.bassEnhancerCutoff.toFloat()
-        bassExtractionCutoff = output.bassExtractionCutoff.toFloat()
-        virtualBassGain = output.virtualBassGain.toFloat()
-        harmonic2 = output.harmonic2.toFloat()
-        harmonic3 = output.harmonic3.toFloat()
-        harmonic4 = output.harmonic4.toFloat()
-        srcBandLow = output.sourceBandLow.toFloat()
-        srcBandHigh = output.sourceBandHigh.toFloat()
-        mixBandLow = output.mixBandLow.toFloat()
-        mixBandHigh = output.mixBandHigh.toFloat()
-        virtualBassMode = output.virtualBassMode
-        surroundStrength = output.surroundStrength.toFloat()
-        frontAngle = output.frontAngle.toFloat()
-        heightAngle = output.heightAngle.toFloat()
-        surroundAngle = output.surroundAngle.toFloat()
-        maxLoudness = output.maxLoudness.toFloat()
+    fun load(tuning: TuningParameters) {
+        bassBoost = tuning.bassBoost.toFloat()
+        bassWidth = tuning.bassWidth.toFloat()
+        bassEnhancerCutoff = tuning.bassEnhancerCutoff.toFloat()
+        bassExtractionCutoff = tuning.bassExtractionCutoff.toFloat()
+        virtualBassGain = tuning.virtualBassGain.toFloat()
+        harmonic2 = tuning.harmonic2.toFloat()
+        harmonic3 = tuning.harmonic3.toFloat()
+        harmonic4 = tuning.harmonic4.toFloat()
+        srcBandLow = tuning.sourceBandLow.toFloat()
+        srcBandHigh = tuning.sourceBandHigh.toFloat()
+        mixBandLow = tuning.mixBandLow.toFloat()
+        mixBandHigh = tuning.mixBandHigh.toFloat()
+        virtualBassMode = tuning.virtualBassMode
+        frontAngle = tuning.frontAngle.toFloat()
+        heightAngle = tuning.heightAngle.toFloat()
+        surroundAngle = tuning.surroundAngle.toFloat()
     }
 
-    fun configuration(eqBands: List<EqBandConfiguration>) = OutputConfiguration(
-        dialogueEnhancement = dialogueEnhancement,
-        vocalEnhancement = vocalEnhancement.toDouble(),
-        dialogueDucking = dialogueDucking.toDouble(),
-        bassEnhancement = bassEnhancement,
+    fun toParameters(eqBands: List<EqBandConfiguration>) = TuningParameters(
         bassBoost = bassBoost.toDouble(),
         bassWidth = bassWidth.toDouble(),
         bassEnhancerCutoff = bassEnhancerCutoff.toDouble(),
         bassExtractionCutoff = bassExtractionCutoff.toDouble(),
-        virtualBass = virtualBass,
         virtualBassGain = virtualBassGain.toDouble(),
         harmonic2 = harmonic2.toDouble(),
         harmonic3 = harmonic3.toDouble(),
@@ -166,66 +193,126 @@ internal class OutputTunerState {
         mixBandLow = mixBandLow.toDouble(),
         mixBandHigh = mixBandHigh.toDouble(),
         virtualBassMode = virtualBassMode,
-        surroundEnhancement = surroundEnhancement,
-        surroundStrength = surroundStrength.toDouble(),
-        virtualSurround = virtualSurround,
         frontAngle = frontAngle.toDouble(),
         heightAngle = heightAngle.toDouble(),
         surroundAngle = surroundAngle.toDouble(),
-        volumeBoost = volumeBoost,
-        maxLoudness = maxLoudness.toDouble(),
         eqBands = eqBands,
     )
-
-    fun reset() = load(OutputConfiguration())
 }
 
-internal class TunerState {
-    var outputMode by mutableIntStateOf(0)
-    val speaker = OutputTunerState()
-    val headphone = OutputTunerState()
-    private val current: OutputTunerState
-        get() = if (outputMode == 0) speaker else headphone
+internal data class ProfileMeta(val id: String, val name: String, val group: String)
 
-    var dialogueEnhancement: Boolean get() = current.dialogueEnhancement; set(v) { current.dialogueEnhancement = v }
-    var bassEnhancement: Boolean get() = current.bassEnhancement; set(v) { current.bassEnhancement = v }
-    var virtualBass: Boolean get() = current.virtualBass; set(v) { current.virtualBass = v }
-    var surroundEnhancement: Boolean get() = current.surroundEnhancement; set(v) { current.surroundEnhancement = v }
-    var virtualSurround: Boolean get() = current.virtualSurround; set(v) { current.virtualSurround = v }
-    var volumeBoost: Boolean get() = current.volumeBoost; set(v) { current.volumeBoost = v }
-    var vocalEnhancement: Float get() = current.vocalEnhancement; set(v) { current.vocalEnhancement = v }
-    var dialogueDucking: Float get() = current.dialogueDucking; set(v) { current.dialogueDucking = v }
-    var bassBoost: Float get() = current.bassBoost; set(v) { current.bassBoost = v }
-    var bassWidth: Float get() = current.bassWidth; set(v) { current.bassWidth = v }
-    var bassEnhancerCutoff: Float get() = current.bassEnhancerCutoff; set(v) { current.bassEnhancerCutoff = v }
-    var bassExtractionCutoff: Float get() = current.bassExtractionCutoff; set(v) { current.bassExtractionCutoff = v }
-    var virtualBassGain: Float get() = current.virtualBassGain; set(v) { current.virtualBassGain = v }
-    var harmonic2: Float get() = current.harmonic2; set(v) { current.harmonic2 = v }
-    var harmonic3: Float get() = current.harmonic3; set(v) { current.harmonic3 = v }
-    var harmonic4: Float get() = current.harmonic4; set(v) { current.harmonic4 = v }
-    var srcBandLow: Float get() = current.srcBandLow; set(v) { current.srcBandLow = v }
-    var srcBandHigh: Float get() = current.srcBandHigh; set(v) { current.srcBandHigh = v }
-    var mixBandLow: Float get() = current.mixBandLow; set(v) { current.mixBandLow = v }
-    var mixBandHigh: Float get() = current.mixBandHigh; set(v) { current.mixBandHigh = v }
-    var virtualBassMode: Int get() = current.virtualBassMode; set(v) { current.virtualBassMode = v }
-    var surroundStrength: Float get() = current.surroundStrength; set(v) { current.surroundStrength = v }
-    var frontAngle: Float get() = current.frontAngle; set(v) { current.frontAngle = v }
-    var heightAngle: Float get() = current.heightAngle; set(v) { current.heightAngle = v }
-    var surroundAngle: Float get() = current.surroundAngle; set(v) { current.surroundAngle = v }
-    var maxLoudness: Float get() = current.maxLoudness; set(v) { current.maxLoudness = v }
+internal class TunerState {
+    var outputMode by mutableIntStateOf(0)      // 0 外放，1 耳机
+    var profileIndex by mutableIntStateOf(0)    // 当前场景
+    var globalUnified by mutableStateOf(false)  // 外放 / 耳机全局统一
+    var profiles by mutableStateOf<List<ProfileMeta>>(emptyList())
+        private set
+
+    private val speakerScenes = mutableListOf<SceneTunerState>()
+    private val headphoneScenes = mutableListOf<SceneTunerState>()
+    private val unifiedScene = SceneTunerState()
+
+    val speakerTuning = TuningTunerState()
+    val headphoneTuning = TuningTunerState()
+
+    private val currentScene: SceneTunerState
+        get() {
+            if (globalUnified) return unifiedScene
+            val list = if (outputMode == 0) speakerScenes else headphoneScenes
+            if (list.isEmpty()) return unifiedScene
+            return list[profileIndex.coerceIn(0, list.lastIndex)]
+        }
+
+    private val currentTuning: TuningTunerState
+        get() = if (globalUnified || outputMode == 0) speakerTuning else headphoneTuning
+
+    // 场景级参数：随 Profile 切换
+    var dialogueEnhancement: Boolean get() = currentScene.dialogueEnhancement; set(v) { currentScene.dialogueEnhancement = v }
+    var vocalEnhancement: Float get() = currentScene.vocalEnhancement; set(v) { currentScene.vocalEnhancement = v }
+    var dialogueDucking: Float get() = currentScene.dialogueDucking; set(v) { currentScene.dialogueDucking = v }
+    var bassEnhancement: Boolean get() = currentScene.bassEnhancement; set(v) { currentScene.bassEnhancement = v }
+    var virtualBass: Boolean get() = currentScene.virtualBass; set(v) { currentScene.virtualBass = v }
+    var surroundEnhancement: Boolean get() = currentScene.surroundEnhancement; set(v) { currentScene.surroundEnhancement = v }
+    var surroundStrength: Float get() = currentScene.surroundStrength; set(v) { currentScene.surroundStrength = v }
+    var virtualSurround: Boolean get() = currentScene.virtualSurround; set(v) { currentScene.virtualSurround = v }
+    var volumeBoost: Boolean get() = currentScene.volumeBoost; set(v) { currentScene.volumeBoost = v }
+    var maxLoudness: Float get() = currentScene.maxLoudness; set(v) { currentScene.maxLoudness = v }
+
+    // Tuning 级参数：不随 Profile 切换
+    var bassBoost: Float get() = currentTuning.bassBoost; set(v) { currentTuning.bassBoost = v }
+    var bassWidth: Float get() = currentTuning.bassWidth; set(v) { currentTuning.bassWidth = v }
+    var bassEnhancerCutoff: Float get() = currentTuning.bassEnhancerCutoff; set(v) { currentTuning.bassEnhancerCutoff = v }
+    var bassExtractionCutoff: Float get() = currentTuning.bassExtractionCutoff; set(v) { currentTuning.bassExtractionCutoff = v }
+    var virtualBassGain: Float get() = currentTuning.virtualBassGain; set(v) { currentTuning.virtualBassGain = v }
+    var harmonic2: Float get() = currentTuning.harmonic2; set(v) { currentTuning.harmonic2 = v }
+    var harmonic3: Float get() = currentTuning.harmonic3; set(v) { currentTuning.harmonic3 = v }
+    var harmonic4: Float get() = currentTuning.harmonic4; set(v) { currentTuning.harmonic4 = v }
+    var srcBandLow: Float get() = currentTuning.srcBandLow; set(v) { currentTuning.srcBandLow = v }
+    var srcBandHigh: Float get() = currentTuning.srcBandHigh; set(v) { currentTuning.srcBandHigh = v }
+    var mixBandLow: Float get() = currentTuning.mixBandLow; set(v) { currentTuning.mixBandLow = v }
+    var mixBandHigh: Float get() = currentTuning.mixBandHigh; set(v) { currentTuning.mixBandHigh = v }
+    var virtualBassMode: Int get() = currentTuning.virtualBassMode; set(v) { currentTuning.virtualBassMode = v }
+    var frontAngle: Float get() = currentTuning.frontAngle; set(v) { currentTuning.frontAngle = v }
+    var heightAngle: Float get() = currentTuning.heightAngle; set(v) { currentTuning.heightAngle = v }
+    var surroundAngle: Float get() = currentTuning.surroundAngle; set(v) { currentTuning.surroundAngle = v }
+
     var resetSignal by mutableIntStateOf(0)
 
-    fun configuration(eqBands: List<EqBandConfiguration>): OutputConfiguration =
-        current.configuration(eqBands)
+    fun selectProfile(index: Int) {
+        globalUnified = false
+        profileIndex = index
+    }
+
+    /** 进入全局统一：以当前场景为蓝本，避免参数跳变。 */
+    fun useGlobalUnified() {
+        if (globalUnified) return
+        unifiedScene.load(currentScene.toParameters())
+        globalUnified = true
+    }
+
+    fun profileConfigurations(): List<ProfileConfiguration> {
+        if (profiles.isEmpty()) {
+            return listOf(ProfileConfiguration("0", "Dynamic", "default", SceneParameters(), SceneParameters()))
+        }
+        if (globalUnified) {
+            val scene = unifiedScene.toParameters()
+            return profiles.map { ProfileConfiguration(it.id, it.name, it.group, scene, scene) }
+        }
+        return profiles.mapIndexed { index, meta ->
+            val speaker = speakerScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
+            val headphone = headphoneScenes.getOrNull(index)?.toParameters() ?: SceneParameters()
+            ProfileConfiguration(meta.id, meta.name, meta.group, speaker, headphone)
+        }
+    }
+
+    fun speakerTuningParameters(eqBands: List<EqBandConfiguration>) =
+        speakerTuning.toParameters(eqBands)
+
+    fun headphoneTuningParameters(eqBands: List<EqBandConfiguration>): TuningParameters =
+        if (globalUnified) speakerTuning.toParameters(eqBands)
+        else headphoneTuning.toParameters(eqBands)
 
     fun apply(configuration: TuningConfiguration) {
-        speaker.load(configuration.speaker)
-        headphone.load(configuration.headphone)
+        profiles = configuration.profiles.map { ProfileMeta(it.id, it.name, it.group) }
+        speakerScenes.clear()
+        headphoneScenes.clear()
+        configuration.profiles.forEach { profile ->
+            speakerScenes += SceneTunerState().also { it.load(profile.speaker) }
+            headphoneScenes += SceneTunerState().also { it.load(profile.headphone) }
+        }
+        globalUnified = configuration.globalUnified
+        if (configuration.profiles.isNotEmpty()) {
+            unifiedScene.load(configuration.profiles.first().speaker)
+        }
+        speakerTuning.load(configuration.speakerTuning)
+        headphoneTuning.load(configuration.headphoneTuning)
+        if (profileIndex !in profiles.indices) profileIndex = 0
         resetSignal++
     }
 
     fun reset() {
-        current.reset()
+        if (globalUnified) unifiedScene.reset() else currentScene.reset()
         resetSignal++
     }
 }
@@ -247,6 +334,8 @@ internal fun TunerPage(state: TunerState) {
             )
         },
     ) {
+        item { ProfileSelectorRow(state = state) }
+
         item { DialogueSection(state = state) }
 
         item {
@@ -429,6 +518,52 @@ internal fun TunerPage(state: TunerState) {
         item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 }
+
+/** 场景选择层：位于「外放 / 耳机」之下；显示设备真实存在的 Profile，并提供「全局统一」。 */
+@Composable
+private fun ProfileSelectorRow(state: TunerState) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ProfileChip(
+            text = "全局统一",
+            selected = state.globalUnified,
+            onClick = { state.useGlobalUnified() },
+        )
+        state.profiles.forEachIndexed { index, meta ->
+            ProfileChip(
+                text = displayProfileName(meta.name),
+                selected = !state.globalUnified && state.profileIndex == index,
+                onClick = { state.selectProfile(index) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val background = if (selected) {
+        MiuixTheme.colorScheme.primary
+    } else {
+        Color(0x14000000)
+    }
+    val foreground = if (selected) Color.White else MiuixTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(text = text, fontSize = 14.sp, color = foreground)
+    }
+}
+
+private fun displayProfileName(name: String): String =
+    name.replace('_', ' ').ifBlank { "默认场景" }
 
 /**
  * 一个开关 + 一张子卡片：开关打开时子卡片从开关卡片正下方整张长出来，

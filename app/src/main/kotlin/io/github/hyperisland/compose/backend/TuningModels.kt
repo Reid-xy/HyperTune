@@ -16,16 +16,39 @@ internal data class EqBandConfiguration(
     val gainRight: Double,
 )
 
-internal data class OutputConfiguration(
+/**
+ * 场景级参数：位于 profile 的 endpoint_type 内，按 Profile 独立读写。
+ * 用户切换场景时，这些值随场景切换；外放 / 耳机各自一套。
+ */
+internal data class SceneParameters(
     val dialogueEnhancement: Boolean = false,
     val vocalEnhancement: Double = 8.0,
     val dialogueDucking: Double = 0.0,
     val bassEnhancement: Boolean = false,
+    val virtualBass: Boolean = false,
+    val surroundEnhancement: Boolean = false,
+    val surroundStrength: Double = 0.0,
+    val virtualSurround: Boolean = false,
+    val volumeBoost: Boolean = false,
+    val maxLoudness: Double = 0.0,
+) {
+    init {
+        val scalars = listOf(
+            vocalEnhancement, dialogueDucking, surroundStrength, maxLoudness,
+        )
+        require(scalars.all(Double::isFinite)) { "场景参数不能是 NaN 或无穷大" }
+    }
+}
+
+/**
+ * Tuning 级参数：位于 tuning 的 data 内。系统按硬件状态自动切换 tuning，
+ * 与 Profile 不是同一维度，因此一套写所有 tuning（不随场景变化）。
+ */
+internal data class TuningParameters(
     val bassBoost: Double = 0.0,
     val bassWidth: Double = 0.0,
     val bassEnhancerCutoff: Double = 100.0,
     val bassExtractionCutoff: Double = 120.0,
-    val virtualBass: Boolean = false,
     val virtualBassGain: Double = 0.0,
     val harmonic2: Double = 0.0,
     val harmonic3: Double = 0.0,
@@ -35,14 +58,9 @@ internal data class OutputConfiguration(
     val mixBandLow: Double = 20.0,
     val mixBandHigh: Double = 120.0,
     val virtualBassMode: Int = 3,
-    val surroundEnhancement: Boolean = false,
-    val surroundStrength: Double = 0.0,
-    val virtualSurround: Boolean = false,
     val frontAngle: Double = 0.0,
     val heightAngle: Double = 0.0,
     val surroundAngle: Double = 0.0,
-    val volumeBoost: Boolean = false,
-    val maxLoudness: Double = 0.0,
     val eqBands: List<EqBandConfiguration> = defaultEqBands(),
 ) {
     init {
@@ -52,23 +70,41 @@ internal data class OutputConfiguration(
             band.frequency.isFinite() && band.frequency in 0.0..99_900.0 &&
                 band.gainLeft.isFinite() && band.gainRight.isFinite()
         }) { "EQ 包含无效频率或增益" }
-        val scalarValues = listOf(
-            vocalEnhancement, dialogueDucking, bassBoost, bassWidth,
-            bassEnhancerCutoff, bassExtractionCutoff, virtualBassGain,
-            harmonic2, harmonic3, harmonic4, sourceBandLow, sourceBandHigh,
-            mixBandLow, mixBandHigh, surroundStrength, frontAngle, heightAngle,
-            surroundAngle, maxLoudness,
+        val scalars = listOf(
+            bassBoost, bassWidth, bassEnhancerCutoff, bassExtractionCutoff,
+            virtualBassGain, harmonic2, harmonic3, harmonic4,
+            sourceBandLow, sourceBandHigh, mixBandLow, mixBandHigh,
+            frontAngle, heightAngle, surroundAngle,
         )
-        require(scalarValues.all(Double::isFinite)) { "音效参数不能是 NaN 或无穷大" }
+        require(scalars.all(Double::isFinite)) { "音效参数不能是 NaN 或无穷大" }
         require(sourceBandLow <= sourceBandHigh) { "虚拟低音源频段下限不能高于上限" }
         require(mixBandLow <= mixBandHigh) { "虚拟低音混合频段下限不能高于上限" }
     }
 }
 
-internal data class TuningConfiguration(
-    val speaker: OutputConfiguration,
-    val headphone: OutputConfiguration,
+/** 一个 Profile（场景）及其外放 / 耳机两套场景级参数。 */
+internal data class ProfileConfiguration(
+    val id: String,
+    val name: String,
+    val group: String,
+    val speaker: SceneParameters,
+    val headphone: SceneParameters,
 )
+
+/**
+ * @property profiles 设备实际存在的场景，按 XML 顺序；读写按 id 精确匹配。
+ * @property globalUnified 外放 / 耳机全局统一：为真时耳机参数与扬声器一致。
+ */
+internal data class TuningConfiguration(
+    val profiles: List<ProfileConfiguration>,
+    val speakerTuning: TuningParameters,
+    val headphoneTuning: TuningParameters,
+    val globalUnified: Boolean = false,
+) {
+    init {
+        require(profiles.isNotEmpty()) { "TuningConfiguration 至少需要一个 Profile" }
+    }
+}
 
 internal data class DeviceMetadata(
     val model: String,

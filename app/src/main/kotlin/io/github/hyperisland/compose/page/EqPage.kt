@@ -141,8 +141,11 @@ internal class EqState {
     fun configuration(): List<EqBandConfiguration> = current.configuration()
 
     fun apply(configuration: TuningConfiguration) {
-        speaker.load(configuration.speaker.eqBands)
-        headphone.load(configuration.headphone.eqBands)
+        speaker.load(configuration.speakerTuning.eqBands)
+        headphone.load(
+            if (configuration.globalUnified) configuration.speakerTuning.eqBands
+            else configuration.headphoneTuning.eqBands,
+        )
     }
 
     /** 重置范围跟随声道选择：双耳全清，单耳只清当前声道。 */

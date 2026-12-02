@@ -37,8 +37,12 @@ internal class DolbyRepository(
     private val stagedXml = File(appContext.cacheDir, "hypertune-dax-default.xml")
     private val stagedProp = File(appContext.cacheDir, "hypertune-module.prop")
 
+    /** 设置阶段发现的真实配置路径；旧安装未记录时回退到默认路径。 */
+    private val configPath: String
+        get() = store.dolbyConfigPath() ?: DOLBY_CONFIG_PATH
+
     suspend fun load(): LoadedTuning = withContext(Dispatchers.IO) {
-        val activeXml = rootRead(DOLBY_CONFIG_PATH)
+        val activeXml = rootRead(configPath)
         // 先验证，绝不把空文件或其他 XML 保存成“原厂”。
         DolbyXmlEngine.read(activeXml)
         val moduleInstalled = moduleInstalled()
@@ -84,7 +88,7 @@ internal class DolbyRepository(
         val generated = DolbyXmlEngine.apply(original, configuration)
         // 写系统前做完整回读，任何异常都只停留在应用进程内。
         val verified = DolbyXmlEngine.read(generated)
-        installModule(generated)
+        installModule(generated, configPath)
         saveWorkingAfterInstall(generated)
         verified
     }
@@ -93,7 +97,7 @@ internal class DolbyRepository(
         ensureOriginalExists()
         val original = originalFile.readTextLimited()
         val configuration = DolbyXmlEngine.read(original)
-        installModule(original)
+        installModule(original, configPath)
         saveWorkingAfterInstall(original)
         configuration
     }
@@ -131,7 +135,17 @@ internal class DolbyRepository(
         if (!result.isSuccess) throw failure("彻底删除未完成；设备未由本命令重启", result)
     }
 
-    private fun installModule(xml: String) {
+    /** 把真实配置路径映射为模块内相对路径（模块 system/ 目录镜像系统 /system）。 */
+    private fun moduleRelativePath(absolute: String): String {
+        val relative = when {
+            absolute.startsWith("/system/") -> absolute.removePrefix("/system/")
+            absolute.startsWith("/vendor/") -> "vendor/" + absolute.removePrefix("/vendor/")
+            else -> absolute.trimStart('/')
+        }
+        return "system/$relative"
+    }
+
+    private fun installModule(xml: String, configPath: String) {
         // 直接把 XML 暂存到应用私有目录，再由 Root 脚本复制到模块挂载点；
         // module.prop 一并生成，使该目录成为 Magisk / KernelSU / APatch 通用模块。
         stagedXml.writeText(xml, Charsets.UTF_8)
@@ -147,6 +161,7 @@ internal class DolbyRepository(
         val command = DolbyShellCommands.installModule(
             sourcePath = stagedXml.absolutePath,
             propPath = stagedProp.absolutePath,
+            targetRelative = moduleRelativePath(configPath),
         )
         val result = shell.run(command, INSTALL_TIMEOUT_MILLIS)
         if (!result.isSuccess) throw failure("创建 HyperTune 模块失败", result)
@@ -280,15 +295,16 @@ internal object DolbyShellCommands {
         exit 1
     """.trimIndent()
 
-    fun installModule(sourcePath: String, propPath: String): String {
+    fun installModule(sourcePath: String, propPath: String, targetRelative: String): String {
         val source = quote(sourcePath)
         val prop = quote(propPath)
+        val target = quote("/data/adb/modules/hypertune/$targetRelative")
         // 标准模块目录结构由 Root 管理器在开机时挂载；这里只负责把文件放好。
-        // 不依赖任何管理器的安装命令，也不改写物理 /vendor。
+        // 目标路径跟随真实配置文件（不同机型可能是 dax-default / multimedia_dolby_dax_default 等）。
         return """
             MODULE=/data/adb/modules/hypertune
-            TARGET_DIR="${'$'}MODULE/system/vendor/etc/dolby"
-            TARGET="${'$'}TARGET_DIR/dax-default.xml"
+            TARGET=$target
+            TARGET_DIR=${'$'}{TARGET%/*}
             mkdir -p "${'$'}TARGET_DIR" || exit 20
             cp $source "${'$'}TARGET" || exit 21
             cp $prop "${'$'}MODULE/module.prop" || exit 22
