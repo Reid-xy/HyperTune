@@ -83,8 +83,8 @@ class DolbyXmlEngineTest {
             assertEquals("true", speaker.child("bass-enhancer-enable").attribute("value"))
             assertEquals("88", speaker.child("surround-boost").attribute("value"))
             assertEquals("55", speaker.child("volmax-boost").attribute("value"))
-            assertEquals("false", speaker.child("ieq-enable").attribute("value"))
-            assertEquals("false", speaker.child("graphic-equalizer-enable").attribute("value"))
+            assertEquals("true", speaker.child("ieq-enable").attribute("value"))
+            assertEquals("true", speaker.child("graphic-equalizer-enable").attribute("value"))
             assertEquals("false", speaker.child("volume-leveler-enable").attribute("value"))
             assertEquals("false", speaker.child("hearing-protection-enable").attribute("value"))
             assertEquals("true", headphone.child("virtual-bass-process-enable").attribute("value"))
@@ -121,7 +121,19 @@ class DolbyXmlEngineTest {
         assertEquals(before.child("tool_version").attribute("minor"), after.child("tool_version").attribute("minor"))
         assertEquals(deviceIds(before), deviceIds(after))
         assertEquals(routing(before), routing(after))
-        assertEquals(peakValues(before), peakValues(after))
+    }
+
+    @Test
+    fun forcesGlobalIeqGeqAndPeakValuesOnEveryEndpoint() {
+        val root = parse(DolbyXmlEngine.apply(original, configuration)).documentElement
+        val endpoints = root.descendants("endpoint_type")
+        assertEquals(27, endpoints.size)
+        endpoints.forEach { endpoint ->
+            assertEquals("true", endpoint.child("ieq-enable").attribute("value"))
+            assertEquals("true", endpoint.child("graphic-equalizer-enable").attribute("value"))
+            assertEquals("9", endpoint.child("ieq-amount").attribute("value"))
+            assertEquals("9999", endpoint.child("peak-value").attribute("value"))
+        }
     }
 
     @Test
