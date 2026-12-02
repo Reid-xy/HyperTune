@@ -183,7 +183,7 @@ internal fun PageScaffold(
  * 全界面通用的菜单按钮：循环箭头图标，点击转一圈并展开玻璃浮层，
  * 浮层里是写入 / 重启 / 恢复原厂 / 删除，位置与逻辑同 HyperIsland。
  */
-private enum class PendingMenuAction { WRITE_REBOOT, RESTORE, DELETE_FIRST, DELETE_SECOND }
+private enum class PendingMenuAction { WRITE_REBOOT, RESTORE, DELETE_FIRST, DELETE_SECOND, TOGGLE_GLOBAL_DOLBY }
 private data class MenuResult(val title: String, val message: String, val offerReboot: Boolean = false)
 
 @Composable
@@ -252,6 +252,22 @@ internal fun MenuAction() {
             expanded.value = false
             pending = PendingMenuAction.WRITE_REBOOT
         })
+        GlassPopupItem(
+            text = if (session.globalDolbyEnabled) "关闭全局杜比" else "开启全局杜比",
+            selected = session.globalDolbyEnabled,
+            onClick = {
+                expanded.value = false
+                if (!session.globalDolbySupported) {
+                    result = MenuResult(
+                        "暂不支持全局杜比",
+                        session.globalDolbyUnsupportedReason
+                            ?: "未在此设备的 audio_effects 中找到 DAP effect",
+                    )
+                    return@GlassPopupItem
+                }
+                pending = PendingMenuAction.TOGGLE_GLOBAL_DOLBY
+            },
+        )
         GlassPopupItem(text = "恢复原厂", selected = false, onClick = {
             expanded.value = false
             pending = PendingMenuAction.RESTORE
@@ -269,6 +285,8 @@ internal fun MenuAction() {
             PendingMenuAction.RESTORE -> "恢复原厂配置？"
             PendingMenuAction.DELETE_FIRST -> "彻底删除 HyperTune？"
             PendingMenuAction.DELETE_SECOND -> "最后确认"
+            PendingMenuAction.TOGGLE_GLOBAL_DOLBY ->
+                if (session.globalDolbyEnabled) "关闭全局杜比？" else "开启全局杜比？"
             null -> ""
         },
         onDismissRequest = { if (busyLabel == null) pending = null },
@@ -279,6 +297,12 @@ internal fun MenuAction() {
                 PendingMenuAction.RESTORE -> ""
                 PendingMenuAction.DELETE_FIRST -> "˃ ˄ ˂̥̥ "
                 PendingMenuAction.DELETE_SECOND -> "这是第二次确认。卸载后设备会自动重启，以解除本次启动时已存在的挂载；操作无法撤销。"
+                PendingMenuAction.TOGGLE_GLOBAL_DOLBY ->
+                    if (session.globalDolbyEnabled) {
+                        "将移除全局挂载，恢复原厂 audio_effects.xml；重启后生效。"
+                    } else {
+                        "将把 ${session.globalDolbyEffectName ?: "DAP"} effect 挂到全部输出流，任何场景都经过杜比处理；重启后生效。"
+                    }
                 null -> ""
             }
             if (body.isNotEmpty()) {
@@ -315,6 +339,15 @@ internal fun MenuAction() {
                             PendingMenuAction.DELETE_SECOND -> runAction("正在删除模块并卸载应用") {
                                 session.uninstallEverything()
                                 MenuResult("删除完成", "设备将重启完成清理。")
+                            }
+                            PendingMenuAction.TOGGLE_GLOBAL_DOLBY -> runAction("正在写入全局杜比配置") {
+                                val turningOn = !session.globalDolbyEnabled
+                                session.setGlobalDolby(turningOn)
+                                MenuResult(
+                                    if (turningOn) "已开启全局杜比" else "已关闭全局杜比",
+                                    "需重启设备后生效",
+                                    offerReboot = true,
+                                )
                             }
                             null -> Unit
                         }

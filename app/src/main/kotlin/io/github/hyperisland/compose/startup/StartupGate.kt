@@ -147,11 +147,16 @@ internal fun StartupGate(
 
                 currentCheck = SetupCheck.CONFIG
                 val configPath = configProbe.path ?: DOLBY_CONFIG_PATH
+                val configFiles = configProbe.configFiles.ifEmpty { listOf(configPath) }
                 update(SetupCheck.CONFIG, PresentationState.RUNNING, configPath)
                 update(
                     SetupCheck.CONFIG,
                     PresentationState.PASSED,
-                    "$configPath · ${formatBytes(snapshot.sizeBytes)}",
+                    if (configFiles.size > 1) {
+                        "发现 ${configFiles.size} 套配置 · ${formatBytes(snapshot.sizeBytes)}"
+                    } else {
+                        "$configPath · ${formatBytes(snapshot.sizeBytes)}"
+                    },
                 )
 
                 currentCheck = SetupCheck.TIMESTAMP
@@ -207,7 +212,7 @@ internal fun StartupGate(
                     }
                 }
 
-                val result = SetupReport(device, snapshot, assessment, manager, mount, configPath)
+                val result = SetupReport(device, snapshot, assessment, manager, mount, configPath, configFiles)
                 report = result
                 if (reviewMode) {
                     store.markCompleted(result)
@@ -478,7 +483,7 @@ private fun mountDisplay(mount: MountProbe): String = buildString {
 }
 
 private fun dolbyFailureMessage(probe: DolbyConfigProbe): String = when (probe.state) {
-    DolbyProbeState.MISSING -> "未在 /vendor/etc/ 或 /system/vendor/ 下检测到杜比全景声配置文件。" +
+    DolbyProbeState.MISSING -> "未在已知的杜比配置目录下检测到配置。" +
         "HyperTune 仅适用于内置杜比全景声的安卓设备，不会用其他机型的文件冒充原厂配置。"
     DolbyProbeState.NOT_FILE -> "杜比配置路径存在，但不是普通文件，因此无法安全读取。"
     DolbyProbeState.UNREADABLE -> "杜比配置存在，但 Root 仍无法读取。请检查 SELinux 与文件权限。"

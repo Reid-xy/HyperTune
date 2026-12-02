@@ -98,6 +98,36 @@ class RootProbeParserTest {
     }
 
     @Test
+    fun parsesMultipleConfigFiles() {
+        val digest = "c".repeat(64)
+        val result = RootProbeParser.parseDolby(
+            "STATE=OK\nPATH=/vendor/etc/dolby/dax-default.xml\nDOLBYDIR=/vendor/etc/dolby\nCOUNT=2\n" +
+                "FILE1=/vendor/etc/dolby/dax-default.xml\n" +
+                "FILE2=/vendor/etc/dolby/dax-default-spatializer.xml\n" +
+                "MTIME=1700000000\nSIZE=4096\nSHA256=$digest\n",
+        )
+        assertEquals(DolbyProbeState.OK, result.state)
+        assertEquals("/vendor/etc/dolby/dax-default.xml", result.path)
+        assertEquals(
+            listOf(
+                "/vendor/etc/dolby/dax-default.xml",
+                "/vendor/etc/dolby/dax-default-spatializer.xml",
+            ),
+            result.configFiles,
+        )
+    }
+
+    @Test
+    fun fallsBackToSinglePathWhenNoFileList() {
+        val digest = "d".repeat(64)
+        val result = RootProbeParser.parseDolby(
+            "STATE=OK\nPATH=/vendor/etc/dolby/dax-default.xml\nMTIME=1\nSIZE=2\nSHA256=$digest\n",
+        )
+        assertEquals(DolbyProbeState.OK, result.state)
+        assertEquals(listOf("/vendor/etc/dolby/dax-default.xml"), result.configFiles)
+    }
+
+    @Test
     fun parsesKernelSuNextAndActiveMetamodule() {
         val (manager, mount) = RootProbeParser.parseManager(
             "MANAGER=KERNEL_SU_NEXT\nVERSION=v1.0.5\nMOUNT=READY\n" +

@@ -17,6 +17,7 @@ internal class TunerSession(
     val eqState: EqState,
 ) {
     private val repository = DolbyRepository(context, store)
+    private val audioEffectsRepository = AudioEffectsRepository(context)
     var initialized by mutableStateOf(false)
         private set
     var initializing by mutableStateOf(false)
@@ -30,6 +31,14 @@ internal class TunerSession(
     /** 设备实际支持的调音项；UI 据此隐藏不支持的滑块。加载完成前先全展示，避免闪空。 */
     var capabilities by mutableStateOf(DolbyCapabilities.ALL)
         private set
+    var globalDolbySupported by mutableStateOf(false)
+        private set
+    var globalDolbyEnabled by mutableStateOf(false)
+        private set
+    var globalDolbyEffectName by mutableStateOf<String?>(null)
+        private set
+    var globalDolbyUnsupportedReason by mutableStateOf<String?>(null)
+        private set
 
     suspend fun initialize() {
         if (initializing) return
@@ -41,6 +50,13 @@ internal class TunerSession(
             originalBackupBytes = loaded.originalBackupBytes
             sourceDescription = loaded.sourceDescription
             capabilities = loaded.capabilities
+            // 全局杜比是可选功能：探测失败不影响主调音流程。
+            runCatching { audioEffectsRepository.load() }.onSuccess { audio ->
+                globalDolbySupported = audio.state.supported
+                globalDolbyEnabled = audio.state.globalEnabled
+                globalDolbyEffectName = audio.state.dapEffectName
+                globalDolbyUnsupportedReason = audio.state.unsupportedReason
+            }
             initialized = true
         } catch (error: Exception) {
             initialized = false
@@ -78,6 +94,16 @@ internal class TunerSession(
         val configuration = TuningConfigJson.import(text)
         apply(configuration)
         sourceDescription = "已导入分享配置，尚未写入"
+    }
+
+    /** 开启/关闭全局杜比；写入后需重启生效。 */
+    suspend fun setGlobalDolby(enabled: Boolean) {
+        check(initialized) { "配置尚未加载" }
+        if (enabled) check(globalDolbySupported) { "此设备未检测到 DAP effect" }
+        val path = audioEffectsRepository.load().path
+            ?: error("未找到 audio_effects.xml")
+        val state = audioEffectsRepository.write(path, enabled)
+        globalDolbyEnabled = state.globalEnabled
     }
 
     suspend fun reboot() = repository.reboot()

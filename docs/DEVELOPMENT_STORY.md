@@ -596,25 +596,43 @@ NoMount 是内核级 VFS 路径重定向框架，通过 Linux keyring（`add_key
 
 **用户反馈（酷安 @小斌乐，节选）：**
 
-> 我手上有 571 台设备 / 850 个配置文件的扫描结果：文件名与 `device_data` 结构全通过，核心场景参数覆盖率 94–100%，但长尾 tuning 参数里 `harmgains` / `rolloff` / `blend-linear` 只有 61%，`ieq-amount` / `peak` 只有 67%。
->
-> 真正的问题是：节点不存在的参数，UI 照样显示一个滑块，读取时填 0，用户拖动、保存、重启后什么都没变——这是个「假开关」，违背「无限制调音」的承诺。
->
-> 解决办法：加一层能力探测，App 启动时扫一遍原厂配置，看哪些参数节点真实存在，UI 据此隐藏不支持的滑块。归零逻辑一个字不改。
+> 我手上有 571 台设备 / 850 个配置文件的扫描结果：核心场景参数覆盖率 94–100%，但长尾 tuning 参数里 `harmgains` / `rolloff` / `blend-linear` 只有 61%。节点不存在的参数，UI 照样显示滑块，读取填 0，拖动、保存、重启后什么都没变——这是个「假开关」。加一层能力探测，扫原厂配置看哪些节点真实存在，UI 据此隐藏不支持的滑块，归零逻辑一个字不改。
 
 **这一轮做了什么（照社区补丁逐字移植，6 个文件）：**
 
-- `TuningModels.kt`：新增 `DolbyCapabilities` 数据类，描述设备支持哪些调音能力；`ALL` 作为 session 未就绪时的兜底（全部展示，保持旧行为）。
-- `DolbyXmlEngine.kt`：新增 `capabilities(xml)` 扫描函数，复用 `parse / descendants / children / child / elementChildren` 私有工具，判定节点名与 `writeScene / writeTuning` 写入分支逐字对应。
-- `DolbyRepository.kt`：`LoadedTuning` 携带能力信息，以「原厂备份」为准计算（未经本 App 归零，最可靠）。
-- `TunerSession.kt`：暴露 `capabilities` 状态，`initialize()` 时赋值；`mutableStateOf` 让 UI 自动订阅重组，加载完成后即时刷新。
-- `TunerPage.kt`：入口读取能力，按 `caps.xxx` 条件显示各分组与滑块；`DialogueSection` 内部 `if (!caps.dialogue) return`。
-- `DolbyXmlEngineTest.kt`：新增两个纯 JVM 单元测试（真实样本识别、裁剪样本缺失判定）。
+- `TuningModels.kt` 新增 `DolbyCapabilities` 数据类与 `ALL` 兜底。
+- `DolbyXmlEngine.kt` 新增 `capabilities(xml)` 扫描，节点判定与 `writeScene / writeTuning` 逐字对应。
+- `DolbyRepository` / `TunerSession` 以原厂备份为准携带能力信息并暴露给 UI。
+- `TunerPage.kt` 按 `caps.xxx` 条件显示分组与滑块。
+- 新增 2 个纯 JVM 单元测试。
+
+版本升至 **3.1.1（versionCode 27）**，37 项测试全过。
+
+---
+
+## 阶段十二：全量配置适配 + 全局杜比
+
+### 第 30 轮 · 多 XML 全面适配、八目录检测、全局杜比
+
+**用户反馈（酷安 @小斌乐 + @徐大堡，节选）：**
+
+> 有些设备杜比配置目录里可能存在多个不同名的 .xml。读取到多少个 .xml 就修改多少个。default 是主音色，spatializer 是环绕声场，moto_1~6 是多套听感方案，其余是地区/硬件/机型专属。同一文件夹出现多个，是固件自带多套，或 odm 与 vendor 分区各放一套。
+>
+> 调查显示共涉及 7 种目录路径（4 种一级根目录）：/vendor/etc/dolby、/odm/etc/dolby、/system/vendor/etc/dolby、/system/etc/dolby、/system/system/vendor/etc/dolby、/system/system/etc/dolby、/oppo_product/vendor_overlay、/etc/dolby。任一存在即代表有杜比全景声。
+>
+> （徐大堡）做全局杜比：audio_effects.xml 的 `<postprocess>` 段被整段注释掉，所以只有杜比服务主动触发才生效。反查设备真实 DAP effect 名，生成 `<postprocess>` 挂到 5 条输出流，用现有模块机制开机挂载。
+
+**这一轮做了什么：**
+
+1. **多 XML 全面适配**：检测命令把目录下全部 `.xml`（`FILE1..FILEN`）一次性输出；`SetupStore` 用换行分隔存储完整路径列表；`DolbyRepository` 改为按索引对每套配置独立备份（`original-<index>.xml` / `working-<index>.xml`）、独立读取校验、独立写入挂载。能力探测对多套配置取**并集**；UI 展示则把全部配置**同名场景去重合并**成一张「外放/耳机 × 场景」列表，**不设主配置**。
+2. **八目录检测**：`DOLBY_CONFIG_DIRS` 收录上述 8 个已知目录（含 `/oppo_product/vendor_overlay`、`/etc/dolby`），任一存在即判定支持，替代旧的「find dolby 文件夹」模糊匹配。
+3. **全局杜比（徐大堡方案）**：新增 `AudioEffectsXmlEngine`（DOM 精确改节点、反查 DAP effect、关闭字节级还原）与 `AudioEffectsRepository`（探测/备份/写入挂载，与主模块同目录共存）；`DolbyShellCommands` 加 `locateAudioEffects()` 探测命令；`TunerSession` 暴露全局杜比状态与 `setGlobalDolby()`；菜单新增「开启/关闭全局杜比」，探测失败不影响主流程，旧版 `audio_effects.conf` 明确报「暂不支持」避免误解析。
 
 **关键取舍：**
 
-- **归零策略不动**：能力探测只决定「滑块显不显示」，不改变任何写入 / 归零逻辑。
-- **兜底策略**：能力未知（session 未加载、拿不到 session）时全部展示，旧设备与旧安装行为完全不变。
-- **不动 EQ**：补丁可选建议里的「尊重原厂 20 段 EQ / 多 XML 候选 / 850 配置文件回归集」未在本次范围内，保持 EQ 引擎原样。
+- **全量合并去重**：**不设主配置**。所有配置的场景（Profile）按 `name` 去重合并成一张表——两份文件都有「音乐」就只显示一个「音乐」，同名冲突取先出现的那份、其余跳过；tuning 参数取首套（各文件本质相同）。写回时按 `name` 优先匹配，把同一份调音套用到每个文件的同名场景。
+- **能力并集**：任一配置文件具备的调音项即展示，避免因只看单一文件而隐藏设备真实支持的能力。
+- **归零策略与 EQ 不动**：能力探测只决定显隐，多文件只改变读写范围，全局杜比只操作 `<postprocess>` 一段。
+- **失败隔离**：全局杜比用 `runCatching` 包裹，探测失败只隐藏开关，不影响主调音。
 
-版本升至 **3.1.1（versionCode 27）**，37 项单元测试全过。
+版本升至 **3.2.0（versionCode 28）**，47 项单元测试全过。

@@ -4,6 +4,23 @@ internal const val DOLBY_CONFIG_PATH = "/vendor/etc/dolby/dax-default.xml"
 internal const val MODULE_CONFIG_PATH =
     "/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default.xml"
 
+/**
+ * 已知存在杜比全景声配置的完整目录（按出现频率降序）。
+ * 任意一个目录存在即代表设备内置杜比全景声。设备可能在同一目录下放置多个不同命名的
+ * .xml（default 主音色 / spatializer 环绕声场 / moto_1~6 听感方案 / 地区机型专属），
+ * 也可能由 odm 与 vendor 分区各放一套——因此检测后需把目录内全部 .xml 一并收录。
+ */
+internal val DOLBY_CONFIG_DIRS = listOf(
+    "/vendor/etc/dolby",
+    "/odm/etc/dolby",
+    "/system/vendor/etc/dolby",
+    "/system/etc/dolby",
+    "/system/system/vendor/etc/dolby",
+    "/system/system/etc/dolby",
+    "/oppo_product/vendor_overlay",
+    "/etc/dolby",
+)
+
 internal enum class SetupCheck(
     val title: String,
     val waitingDetail: String,
@@ -99,6 +116,8 @@ internal data class DolbyConfigProbe(
     val snapshot: DolbyConfigSnapshot? = null,
     val errorDetail: String? = null,
     val path: String? = null,
+    /** 目录内全部 .xml 配置（按文件名排序）；单文件设备此列表只含一项。 */
+    val configFiles: List<String> = emptyList(),
 )
 
 internal data class DeviceIdentity(
@@ -201,6 +220,14 @@ internal object RootProbeParser {
         if (modified == null || modified < 0L || size == null || size <= 0L) {
             return DolbyConfigProbe(DolbyProbeState.STAT_ERROR)
         }
+        // 目录内全部 xml：FILE1..FILEN，按文件名排序；缺失时回退到单一 PATH。
+        val count = values["COUNT"]?.toIntOrNull() ?: 0
+        val files = (1..count).mapNotNull { index ->
+            values["FILE$index"]?.takeIf(String::isNotBlank)
+        }.ifEmpty {
+            values["PATH"]?.takeIf(String::isNotBlank)?.let(::listOf).orEmpty()
+        }
+        val primary = values["PATH"]?.takeIf(String::isNotBlank)
         return DolbyConfigProbe(
             state = DolbyProbeState.OK,
             snapshot = DolbyConfigSnapshot(
@@ -210,7 +237,8 @@ internal object RootProbeParser {
                     value.length == 64 && value.all { it.isHexDigit() }
                 },
             ),
-            path = values["PATH"]?.takeIf(String::isNotBlank),
+            path = primary,
+            configFiles = files.ifEmpty { primary?.let(::listOf).orEmpty() },
         )
     }
 
@@ -251,4 +279,6 @@ internal data class SetupReport(
     val manager: RootManagerProbe,
     val mount: MountProbe,
     val configPath: String,
+    /** 目录内全部 .xml 配置（含主配置）；写入时逐个处理。 */
+    val configFiles: List<String> = listOf(configPath),
 )

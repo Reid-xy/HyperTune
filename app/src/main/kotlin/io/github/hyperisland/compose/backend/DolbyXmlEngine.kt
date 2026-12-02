@@ -143,8 +143,12 @@ internal object DolbyXmlEngine {
         // 因此这里始终按 profile id 精确写各自的场景，无需在引擎里做外放/耳机合并。
         xmlProfiles.forEach { xmlProfile ->
             val data = xmlProfile.child("data") ?: return@forEach
-            // 按 id 精确匹配目标场景；导入配置缺少该场景时回退到第一个，避免留下旧值。
-            val scene = configuration.profiles.firstOrNull { it.id == xmlProfile.attr("id") }
+            // 多套配置合并后 profile id 会跨文件重复，因此优先按 name 精确匹配目标场景；
+            // name 缺失或未命中时回退到 id，再回退到第一个，避免留下旧值。
+            val xmlName = xmlProfile.attr("name")
+            val scene = configuration.profiles.firstOrNull { profile ->
+                xmlName.isNotBlank() && profile.name == xmlName
+            } ?: configuration.profiles.firstOrNull { it.id == xmlProfile.attr("id") }
                 ?: configuration.profiles.first()
             data.elementChildren().filterNot { it.tagName == "endpoint_type" }.forEach(::neutralizeValue)
             data.children("endpoint_type").forEach { endpoint ->

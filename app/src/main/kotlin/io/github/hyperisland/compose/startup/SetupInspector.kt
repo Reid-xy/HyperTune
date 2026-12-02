@@ -126,40 +126,37 @@ internal class SetupInspector(
         const val COMMAND_TIMEOUT_MILLIS = 12_000L
 
         val DOLBY_PROBE_COMMAND = """
-            # 支持判定：/vendor/etc、/odm/etc、/system/etc 三个目录下存在 dolby 文件夹即代表设备支持杜比全景声。
-            # 配置路径：在该 dolby 文件夹下取任意一个 .xml（不限文件名、不校验内部结构）。
+            # 支持判定：以下任意一个已知目录存在即代表设备内置杜比全景声。
+            # 收录策略：该目录下所有 .xml 全部纳入（default 主音色 / spatializer 环绕声场 /
+            # moto_1~6 听感方案 / 地区机型专属），逐个修改、逐个挂载。
             DOLBYDIR=
-            for DIR in /vendor/etc/dolby /odm/etc/dolby /system/etc/dolby; do
+            for DIR in /vendor/etc/dolby /odm/etc/dolby /system/vendor/etc/dolby /system/etc/dolby \
+                       /system/system/vendor/etc/dolby /system/system/etc/dolby \
+                       /oppo_product/vendor_overlay /etc/dolby; do
               if [ -d "${'$'}DIR" ]; then
                 DOLBYDIR="${'$'}DIR"
                 break
               fi
             done
             if [ -z "${'$'}DOLBYDIR" ]; then
-              for ROOT in /vendor/etc /odm/etc /system/etc; do
-                [ -d "${'$'}ROOT" ] || continue
-                DOLBYDIR=${'$'}(find "${'$'}ROOT" -maxdepth 3 -type d -iname 'dolby' 2>/dev/null | head -n 1)
-                [ -n "${'$'}DOLBYDIR" ] && break
-              done
-            fi
-            if [ -z "${'$'}DOLBYDIR" ]; then
               echo STATE=MISSING
               exit 0
             fi
-            # 文件夹已找到即判定支持；配置文件取该文件夹下第一个 xml。
-            FOUND=${'$'}(find "${'$'}DOLBYDIR" -type f -iname '*.xml' 2>/dev/null | head -n 1)
-            if [ -z "${'$'}FOUND" ]; then
-              echo STATE=MISSING
-              echo DOLBYDIR=${'$'}DOLBYDIR
-              exit 0
-            fi
-            if [ ! -r "${'$'}FOUND" ]; then
+            # 列出该目录下全部 xml（不限文件名、不校验内部结构）；全部收录，不分主次。
+            COUNT=${'$'}(find "${'$'}DOLBYDIR" -maxdepth 1 -type f -iname '*.xml' 2>/dev/null | wc -l)
+            case "${'$'}COUNT" in ''|0) echo STATE=MISSING; echo DOLBYDIR=${'$'}DOLBYDIR; exit 0 ;; esac
+            # 输出全部 xml：FILE1..FILEN（awk 按整行输出，兼容文件名含空格），供应用逐一收录。
+            find "${'$'}DOLBYDIR" -maxdepth 1 -type f -iname '*.xml' 2>/dev/null | sort \
+              | awk '{ printf "FILE%d=%s\n", NR, ${'$'}0 }'
+            # 基线取排序后第一个文件（仅用于变更比对，不参与调音）。
+            PRIMARY=${'$'}(find "${'$'}DOLBYDIR" -maxdepth 1 -type f -iname '*.xml' 2>/dev/null | sort | head -n 1)
+            if [ ! -r "${'$'}PRIMARY" ]; then
               echo STATE=UNREADABLE
               echo DOLBYDIR=${'$'}DOLBYDIR
               exit 0
             fi
-            MTIME=${'$'}(stat -c %Y "${'$'}FOUND" 2>/dev/null)
-            SIZE=${'$'}(stat -c %s "${'$'}FOUND" 2>/dev/null)
+            MTIME=${'$'}(stat -c %Y "${'$'}PRIMARY" 2>/dev/null)
+            SIZE=${'$'}(stat -c %s "${'$'}PRIMARY" 2>/dev/null)
             if [ -z "${'$'}MTIME" ] || [ -z "${'$'}SIZE" ]; then
               echo STATE=STAT_ERROR
               exit 0
@@ -168,9 +165,10 @@ internal class SetupInspector(
               echo STATE=EMPTY
               exit 0
             fi
-            SHA256=${'$'}(sha256sum "${'$'}FOUND" 2>/dev/null)
+            SHA256=${'$'}(sha256sum "${'$'}PRIMARY" 2>/dev/null)
             SHA256=${'$'}{SHA256%% *}
-            printf 'STATE=OK\nPATH=%s\nDOLBYDIR=%s\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' "${'$'}FOUND" "${'$'}DOLBYDIR" "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
+            printf 'STATE=OK\nPATH=%s\nDOLBYDIR=%s\nCOUNT=%s\nMTIME=%s\nSIZE=%s\nSHA256=%s\n' \
+              "${'$'}PRIMARY" "${'$'}DOLBYDIR" "${'$'}COUNT" "${'$'}MTIME" "${'$'}SIZE" "${'$'}SHA256"
         """.trimIndent()
 
         val MANAGER_PROBE_COMMAND = """

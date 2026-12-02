@@ -48,6 +48,16 @@ class DolbyShellCommandsTest {
     }
 
     @Test
+    fun locateAudioEffectsScriptIsValidAndChecksSize() {
+        val script = DolbyShellCommands.locateAudioEffects()
+        assertShellSyntax("audio effects locate", script)
+        assertTrue(script.contains("/vendor/etc/audio_effects.xml"))
+        assertTrue(script.contains("libswdap"))
+        assertTrue(script.contains("stat -c %s"))
+        assertFalse(script.contains("cat "))
+    }
+
+    @Test
     fun uninstallFailureStopsBeforeReboot() {
         val script = DolbyShellCommands.uninstallEverything()
         assertShellSyntax("uninstall", script)

@@ -3,6 +3,17 @@
 本项目所有重要变更都会记录在此文件中。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.0] - 2026-12-03
+
+### Added
+- **多 XML 全量适配**：杜比目录下有多少个 `.xml` 就读取/修改/挂载多少个，文件名不限（default 主音色 / spatializer 环绕声场 / moto_1~6 听感方案 / 地区机型专属）。每套配置独立备份、独立校验、独立写入。
+- **八目录检测**：`/vendor/etc/dolby`、`/odm/etc/dolby`、`/system/vendor/etc/dolby`、`/system/etc/dolby`、`/system/system/vendor/etc/dolby`、`/system/system/etc/dolby`、`/oppo_product/vendor_overlay`、`/etc/dolby` 任一存在即判定支持杜比全景声。
+- **全局杜比**（酷安 @徐大堡 方案）：反查设备真实 DAP effect，把 `audio_effects.xml` 的 `<postprocess>` 挂到全部输出流，用现有模块机制开机挂载；关闭时字节级还原。旧版 `audio_effects.conf` 明确报「暂不支持」，避免误解析。
+- 新增 `AudioEffectsXmlEngine` / `AudioEffectsRepository` 及 7 个单元测试，多文件解析 2 个单元测试。
+
+### Changed
+- UI 场景列表改为**全量合并去重**：不设主配置，所有配置的同名场景按 name 合并为一条（两份文件都有「音乐」就只显示一个「音乐」），tuning 参数取首套；写回时按 name 优先匹配套用到每个文件。
+
 ## [3.1.1] - 2026-12-03
 
 ### Added

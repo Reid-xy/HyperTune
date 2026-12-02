@@ -22,9 +22,9 @@
 
 HyperTune 想解决的就是这件事：**把调音的权力交还给用户本人。**
 
-支持杜比全景声的安卓设备，系统里都藏着一份杜比配置文件（不同厂商文件名各异，如 `dax-default.xml`、`dax-default-spatializer.xml`、`multimedia_dolby_dax_default.xml` 等）。这里面藏着对白增强、低音增强、虚拟低音、环绕、EQ 等几十个参数，只是它们一直以“看不懂的 XML”形式存在，普通用户无从下手。HyperTune 做的，就是把这些参数变成一套**可视化、可实时调整的界面**，让用户像调节手机音效一样，亲手调出自己喜欢的声音——不再依赖任何人预制好的方案。
+支持杜比全景声的安卓设备，系统里都藏着一份杜比配置文件（不同厂商文件名各异，如 `dax-default.xml`、`dax-default-spatializer.xml`、`dax-moto_1.xml`、`multimedia_dolby_dax_default.xml` 等）。这里面藏着对白增强、低音增强、虚拟低音、环绕、EQ 等几十个参数，只是它们一直以“看不懂的 XML”形式存在，普通用户无从下手。HyperTune 做的，就是把这些参数变成一套**可视化、可实时调整的界面**，让用户像调节手机音效一样，亲手调出自己喜欢的声音——不再依赖任何人预制好的方案。
 
-> 本项目**不限品牌**：只要 `/vendor/etc/`、`/odm/etc/`、`/system/etc/` 三个目录下存在 `dolby` 文件夹，即视为设备支持杜比全景声，可以使用。配置文件路径在该文件夹下自动定位，文件名不限。
+> 本项目**不限品牌**：只要以下任一目录存在（按频率排序），即视为设备支持杜比全景声，可以使用：`/vendor/etc/dolby`、`/odm/etc/dolby`、`/system/vendor/etc/dolby`、`/system/etc/dolby`、`/system/system/vendor/etc/dolby`、`/system/system/etc/dolby`、`/oppo_product/vendor_overlay`、`/etc/dolby`。目录下的**全部** `.xml` 都会被收录并逐一修改（default 主音色 / spatializer 环绕声场 / moto_1~6 听感方案 / 地区机型专属），文件名不限。
 
 ---
 
@@ -73,7 +73,9 @@ HyperTune 想解决的就是这件事：**把调音的权力交还给用户本�
 ### 核心能力
 
 - **可视化调音**：把杜比配置里几十个参数映射成开关、滑条、频率选择器，所见即所得。
+- **全量配置文件适配**：目录下有多少个 `.xml` 就逐一收录、逐一修改、逐一挂载；不遗漏 spatializer / moto 听感方案等配套配置。
 - **设备能力探测**：启动时扫描原厂配置，只展示设备真实存在、写了会生效的滑块，自动隐藏 XML 里没有的「假开关」；能力未知时兜底全部展示，不改归零策略。
+- **全局杜比**：可把 DAP effect 挂到全部输出流，让任何场景都经过杜比处理；反查设备真实 effect 名，不写死；关闭时字节级还原原厂 `audio_effects.xml`。
 - **场景（Profile）层**：自动读取设备实际存在的场景（Dynamic / Movie / Music 等，中文显示），点哪个场景下方参数就切到那套；场景级参数按场景独立保存。
 - **全局统一**：外放、耳机各有一个独立开关，开启后该输出模式下所有场景共用同一套配置。
 - **外放 / 耳机双套配置**：两种输出各自保存完整的音效、场景与 EQ 状态，互不干扰。
@@ -105,7 +107,7 @@ HyperTune 想解决的就是这件事：**把调音的权力交还给用户本�
 - **设备**：任意内置杜比全景声配置的安卓设备（不限品牌）
 - **系统**：Android 13 – 16（`minSdk 33` / `targetSdk 36`）
 - **Root**：已授权 Root。Magisk 系（含 Alpha / Delta）无需额外组件；KernelSU / APatch 需安装元模块（如 [NoMount](https://github.com/maxsteeel/nomount)）以挂载模块。
-- **配置文件**：`/vendor/etc/`、`/odm/etc/`、`/system/etc/` 三个目录下存在 `dolby` 文件夹即视为支持；配置文件在该文件夹下自动定位，文件名不限。
+- **配置文件**：任一已知目录存在即视为支持（`/vendor/etc/dolby`、`/odm/etc/dolby`、`/system/vendor/etc/dolby`、`/system/etc/dolby`、`/system/system/vendor/etc/dolby`、`/system/system/etc/dolby`、`/oppo_product/vendor_overlay`、`/etc/dolby`）；目录下全部 `.xml` 都会被收录并逐一修改。
 
 首次打开会完成 Root、杜比配置与挂载环境检测，通过后进入调音界面，且**只在首次打开时检查**。后续每次打开都在后台静默读取，不显示任何检测首屏。
 

@@ -157,4 +157,20 @@ internal data class DolbyCapabilities(
             volumeBoost = true, eqBands = true,
         )
     }
+
+    /** 多套配置取并集：任一文件具备的能力即可展示。 */
+    fun union(other: DolbyCapabilities): DolbyCapabilities = DolbyCapabilities(
+        bassEnhancer = bassEnhancer || other.bassEnhancer,
+        virtualBass = virtualBass || other.virtualBass,
+        virtualBassSubgains = virtualBassSubgains || other.virtualBassSubgains,
+        virtualBassHarmgains = virtualBassHarmgains || other.virtualBassHarmgains,
+        virtualBassRolloff = virtualBassRolloff || other.virtualBassRolloff,
+        virtualBassBlendLinear = virtualBassBlendLinear || other.virtualBassBlendLinear,
+        virtualBassMode = virtualBassMode || other.virtualBassMode,
+        virtualizerAngles = virtualizerAngles || other.virtualizerAngles,
+        surround = surround || other.surround,
+        dialogue = dialogue || other.dialogue,
+        volumeBoost = volumeBoost || other.volumeBoost,
+        eqBands = eqBands || other.eqBands,
+    )
 }
