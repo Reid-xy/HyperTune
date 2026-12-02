@@ -98,6 +98,15 @@ internal object DolbyXmlEngine {
                 else -> neutralizeTuning(document, tuning)
             }
         }
+
+        // 全局底层优化项：IEQ/GEQ 开关常开、IEQ 深度拉满、解除峰值限制。
+        // 属于固定硬件调参，不纳入可视化配置、不在 UI 暴露，所有 Profile 的全部端点统一应用。
+        root.descendants("endpoint_type").forEach { endpoint ->
+            endpoint.child("ieq-enable")?.value(true)
+            endpoint.child("graphic-equalizer-enable")?.value(true)
+            endpoint.child("ieq-amount")?.value(9)
+            endpoint.child("peak-value")?.value(9999)
+        }
         return serialize(document)
     }
 
