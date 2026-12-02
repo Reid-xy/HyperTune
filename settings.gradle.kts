@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DeepSeekTuner"
+rootProject.name = "HyperTune"
 include(":app")

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 项目文档与 FAQ
+    url: https://github.com/Reid-xy/HyperTune#readme
+    about: 请先阅读 README，了解支持设备、安装与使用方法
+  - name: 开发实录
+    url: https://github.com/Reid-xy/HyperTune/blob/main/docs/DEVELOPMENT_STORY.md
+    about: 了解本项目的由来与设计约束，避免提出与既定方向冲突的需求
