@@ -16,6 +16,31 @@ class DolbyXmlEngineTest {
     private val original = resource()
 
     @Test
+    fun detectsCapabilitiesFromRealSample() {
+        val caps = DolbyXmlEngine.capabilities(original)
+        assertTrue("小米样本应识别对白增强", caps.dialogue)
+        assertTrue("小米样本应识别虚拟低音", caps.virtualBass)
+        assertTrue("小米样本应识别 subgains", caps.virtualBassSubgains)
+        assertTrue("小米样本应识别虚拟环绕角度", caps.virtualizerAngles)
+    }
+
+    @Test
+    fun detectsMissingCapabilitiesOnStrippedSample() {
+        // 删掉 harmgains / rolloff / blend-linear 节点，模拟低配设备。
+        val stripped = original
+            .replace(Regex("<virtual-bass-harmgains\\b[^>]*/>"), "")
+            .replace(Regex("<virtual-bass-rolloff-gain\\b[^>]*/>"), "")
+            .replace(Regex("<virtual-bass-blend-linear-gain\\b[^>]*/>"), "")
+        val caps = DolbyXmlEngine.capabilities(stripped)
+        assertTrue("harmgains 被删后应判定不支持", !caps.virtualBassHarmgains)
+        assertTrue("rolloff 被删后应判定不支持", !caps.virtualBassRolloff)
+        assertTrue("blend-linear 被删后应判定不支持", !caps.virtualBassBlendLinear)
+        // 其余能力不受影响
+        assertTrue(caps.dialogue)
+        assertTrue(caps.virtualBass)
+    }
+
+    @Test
     fun readsEveryProfileWithNamesAndGroups() {
         val result = DolbyXmlEngine.read(original)
         assertEquals(9, result.profiles.size)

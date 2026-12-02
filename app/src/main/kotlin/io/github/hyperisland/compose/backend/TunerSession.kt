@@ -27,6 +27,9 @@ internal class TunerSession(
         private set
     var sourceDescription by mutableStateOf("")
         private set
+    /** 设备实际支持的调音项；UI 据此隐藏不支持的滑块。加载完成前先全展示，避免闪空。 */
+    var capabilities by mutableStateOf(DolbyCapabilities.ALL)
+        private set
 
     suspend fun initialize() {
         if (initializing) return
@@ -37,6 +40,7 @@ internal class TunerSession(
             apply(loaded.configuration)
             originalBackupBytes = loaded.originalBackupBytes
             sourceDescription = loaded.sourceDescription
+            capabilities = loaded.capabilities
             initialized = true
         } catch (error: Exception) {
             initialized = false

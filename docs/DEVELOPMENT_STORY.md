@@ -587,3 +587,34 @@ NoMount 是内核级 VFS 路径重定向框架，通过 Linux keyring（`add_key
 - **README 与开发记录**同步更新挂载与环境要求。
 
 版本升至 **3.1.0（versionCode 26）**，单元测试全过。
+
+---
+
+## 阶段十一：社区反馈——能力探测，消灭假开关
+
+### 第 29 轮 · 按设备真实节点隐藏不支持的滑块
+
+**用户反馈（酷安 @小斌乐，节选）：**
+
+> 我手上有 571 台设备 / 850 个配置文件的扫描结果：文件名与 `device_data` 结构全通过，核心场景参数覆盖率 94–100%，但长尾 tuning 参数里 `harmgains` / `rolloff` / `blend-linear` 只有 61%，`ieq-amount` / `peak` 只有 67%。
+>
+> 真正的问题是：节点不存在的参数，UI 照样显示一个滑块，读取时填 0，用户拖动、保存、重启后什么都没变——这是个「假开关」，违背「无限制调音」的承诺。
+>
+> 解决办法：加一层能力探测，App 启动时扫一遍原厂配置，看哪些参数节点真实存在，UI 据此隐藏不支持的滑块。归零逻辑一个字不改。
+
+**这一轮做了什么（照社区补丁逐字移植，6 个文件）：**
+
+- `TuningModels.kt`：新增 `DolbyCapabilities` 数据类，描述设备支持哪些调音能力；`ALL` 作为 session 未就绪时的兜底（全部展示，保持旧行为）。
+- `DolbyXmlEngine.kt`：新增 `capabilities(xml)` 扫描函数，复用 `parse / descendants / children / child / elementChildren` 私有工具，判定节点名与 `writeScene / writeTuning` 写入分支逐字对应。
+- `DolbyRepository.kt`：`LoadedTuning` 携带能力信息，以「原厂备份」为准计算（未经本 App 归零，最可靠）。
+- `TunerSession.kt`：暴露 `capabilities` 状态，`initialize()` 时赋值；`mutableStateOf` 让 UI 自动订阅重组，加载完成后即时刷新。
+- `TunerPage.kt`：入口读取能力，按 `caps.xxx` 条件显示各分组与滑块；`DialogueSection` 内部 `if (!caps.dialogue) return`。
+- `DolbyXmlEngineTest.kt`：新增两个纯 JVM 单元测试（真实样本识别、裁剪样本缺失判定）。
+
+**关键取舍：**
+
+- **归零策略不动**：能力探测只决定「滑块显不显示」，不改变任何写入 / 归零逻辑。
+- **兜底策略**：能力未知（session 未加载、拿不到 session）时全部展示，旧设备与旧安装行为完全不变。
+- **不动 EQ**：补丁可选建议里的「尊重原厂 20 段 EQ / 多 XML 候选 / 850 配置文件回归集」未在本次范围内，保持 EQ 引擎原样。
+
+版本升至 **3.1.1（versionCode 27）**，37 项单元测试全过。

@@ -63,6 +63,47 @@ internal object DolbyXmlEngine {
         )
     }
 
+    /**
+     * 扫描设备原厂配置，报告哪些调音项在 XML 里真实存在。
+     * 判定粒度与 writeScene / writeTuning 逐字对应：只有节点存在，
+     * UI 才展示对应滑块，避免"显示 0 却写不进去"的假开关。
+     */
+    fun capabilities(xml: String): DolbyCapabilities {
+        val root = parse(xml).documentElement
+        require(root.tagName == "device_data") { "不是有效的 DAX device_data 配置" }
+        val endpointTags = root.descendants("endpoint_type")
+            .flatMap { it.elementChildren().map { child -> child.tagName } }
+            .toSet()
+        val tuningTags = root.children("tuning")
+            .mapNotNull { it.child("data") }
+            .flatMap { it.elementChildren().map { child -> child.tagName } }
+            .toSet()
+        fun anyOf(vararg names: String) = names.any { it in endpointTags || it in tuningTags }
+        return DolbyCapabilities(
+            bassEnhancer = anyOf(
+                "bass-enhancer-boost", "bass-enhancer-width",
+                "bass-enhancer-cutoff-frequency", "bass-extraction-cutoff-frequency",
+            ),
+            virtualBass = anyOf("virtual-bass-process-enable", "virtual-bass-overall-gain"),
+            virtualBassSubgains = anyOf("virtual-bass-subgains"),
+            virtualBassHarmgains = anyOf("virtual-bass-harmgains"),
+            virtualBassRolloff = anyOf("virtual-bass-rolloff-gain"),
+            virtualBassBlendLinear = anyOf("virtual-bass-blend-linear-gain"),
+            virtualBassMode = anyOf("virtual-bass-mode"),
+            virtualizerAngles = anyOf(
+                "virtualizer-front-speaker-angle",
+                "virtualizer-height-speaker-angle",
+                "virtualizer-surround-speaker-angle",
+            ),
+            surround = anyOf("surround-decoder-enable", "surround-boost"),
+            dialogue = anyOf(
+                "dialog-enhancer-enable", "dialog-enhancer-amount", "dialog-enhancer-ducking",
+            ),
+            volumeBoost = anyOf("volmax-boost"),
+            eqBands = anyOf("audio-optimizer-bands"),
+        )
+    }
+
     fun metadata(xml: String, model: String, fingerprint: String): DeviceMetadata {
         val root = parse(xml).documentElement
         return DeviceMetadata(

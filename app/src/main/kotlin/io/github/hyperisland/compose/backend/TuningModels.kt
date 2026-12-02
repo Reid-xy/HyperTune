@@ -127,3 +127,34 @@ internal data class DeviceMetadata(
     val endpointIds: List<String>,
     val tuningNames: List<String>,
 )
+
+/**
+ * 设备实际支持的调音能力。由 DolbyXmlEngine 扫描原厂配置得出。
+ * UI 据此隐藏"XML 里根本不存在、写了也不生效"的假滑块，
+ * 兑现"看得见的都能调、调了的都生效"。不影响归零策略。
+ */
+internal data class DolbyCapabilities(
+    val bassEnhancer: Boolean = false,
+    val virtualBass: Boolean = false,
+    val virtualBassSubgains: Boolean = false,
+    val virtualBassHarmgains: Boolean = false,
+    val virtualBassRolloff: Boolean = false,
+    val virtualBassBlendLinear: Boolean = false,
+    val virtualBassMode: Boolean = false,
+    val virtualizerAngles: Boolean = false,
+    val surround: Boolean = false,
+    val dialogue: Boolean = false,
+    val volumeBoost: Boolean = false,
+    val eqBands: Boolean = false,
+) {
+    companion object {
+        /** session 尚未就绪时的兜底：全部展示，保持旧行为。 */
+        val ALL = DolbyCapabilities(
+            bassEnhancer = true, virtualBass = true, virtualBassSubgains = true,
+            virtualBassHarmgains = true, virtualBassRolloff = true,
+            virtualBassBlendLinear = true, virtualBassMode = true,
+            virtualizerAngles = true, surround = true, dialogue = true,
+            volumeBoost = true, eqBands = true,
+        )
+    }
+}

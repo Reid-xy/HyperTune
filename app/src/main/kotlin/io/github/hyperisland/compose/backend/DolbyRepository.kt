@@ -22,6 +22,7 @@ internal data class LoadedTuning(
     val configuration: TuningConfiguration,
     val originalBackupBytes: Long,
     val sourceDescription: String,
+    val capabilities: DolbyCapabilities,
 )
 
 internal class DolbyRepository(
@@ -74,6 +75,8 @@ internal class DolbyRepository(
         LoadedTuning(
             configuration = configuration,
             originalBackupBytes = originalFile.length(),
+            // 能力以原厂备份为准：它是设备最初的、未经本 App 归零的配置。
+            capabilities = DolbyXmlEngine.capabilities(original),
             sourceDescription = when {
                 backupRefreshed -> "已随系统更新重新备份原厂配置"
                 useWorking -> "HyperTune 工作配置（重启后生效）"

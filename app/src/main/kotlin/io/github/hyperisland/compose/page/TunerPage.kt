@@ -49,7 +49,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.backend.DolbyCapabilities
 import io.github.hyperisland.compose.backend.EqBandConfiguration
+import io.github.hyperisland.compose.backend.LocalTunerSession
 import io.github.hyperisland.compose.backend.ProfileConfiguration
 import io.github.hyperisland.compose.backend.SceneParameters
 import io.github.hyperisland.compose.backend.TuningConfiguration
@@ -369,6 +371,8 @@ internal class TunerState {
 
 @Composable
 internal fun TunerPage(state: TunerState) {
+    // 能力未知时回退到"全部展示"，保持旧设备/旧安装的行为不变。
+    val caps = LocalTunerSession.current?.capabilities ?: DolbyCapabilities.ALL
     PageScaffold(
         title = "音效调音",
         largeTitle = "音效调音",
@@ -386,9 +390,9 @@ internal fun TunerPage(state: TunerState) {
     ) {
         item { ProfileSelectorRow(state = state) }
 
-        item { DialogueSection(state = state) }
+        item { DialogueSection(state = state, caps = caps) }
 
-        item {
+        if (caps.bassEnhancer) item {
             TunerGroup(
                 title = "低音增强",
                 summary = "提升低频能量与下潜",
@@ -426,7 +430,7 @@ internal fun TunerPage(state: TunerState) {
             }
         }
 
-        item {
+        if (caps.virtualBass) item {
             TunerGroup(
                 title = "虚拟低音",
                 summary = "用谐波补出听感上的超低频",
@@ -440,64 +444,66 @@ internal fun TunerPage(state: TunerState) {
                     range = 0f..100f,
                     onValueChange = { state.virtualBassGain = it },
                 )
-                TunerSlider(
-                    title = "二次谐波（分量）",
-                    value = state.harmonic2,
-                    defaultValue = 0f,
-                    range = -50f..50f,
-                    onValueChange = { state.harmonic2 = it },
-                )
-                TunerSlider(
-                    title = "三次谐波（分量）",
-                    value = state.harmonic3,
-                    defaultValue = 0f,
-                    range = -50f..50f,
-                    onValueChange = { state.harmonic3 = it },
-                )
-                TunerSlider(
-                    title = "四次谐波（分量）",
-                    value = state.harmonic4,
-                    defaultValue = 0f,
-                    range = -50f..50f,
-                    onValueChange = { state.harmonic4 = it },
-                )
+                if (caps.virtualBassSubgains) {
+                    TunerSlider(
+                        title = "二次谐波（分量）",
+                        value = state.harmonic2,
+                        defaultValue = 0f,
+                        range = -50f..50f,
+                        onValueChange = { state.harmonic2 = it },
+                    )
+                    TunerSlider(
+                        title = "三次谐波（分量）",
+                        value = state.harmonic3,
+                        defaultValue = 0f,
+                        range = -50f..50f,
+                        onValueChange = { state.harmonic3 = it },
+                    )
+                    TunerSlider(
+                        title = "四次谐波（分量）",
+                        value = state.harmonic4,
+                        defaultValue = 0f,
+                        range = -50f..50f,
+                        onValueChange = { state.harmonic4 = it },
+                    )
+                }
                 // harmgains / 谐波增益
-                TunerSlider(
+                if (caps.virtualBassHarmgains) TunerSlider(
                     title = "基频分量",
                     value = state.harmgainBase,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmgainBase = it },
                 )
-                TunerSlider(
+                if (caps.virtualBassHarmgains) TunerSlider(
                     title = "二次谐波",
                     value = state.harmgain2,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmgain2 = it },
                 )
-                TunerSlider(
+                if (caps.virtualBassHarmgains) TunerSlider(
                     title = "三次谐波",
                     value = state.harmgain3,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmgain3 = it },
                 )
-                TunerSlider(
+                if (caps.virtualBassHarmgains) TunerSlider(
                     title = "四次谐波",
                     value = state.harmgain4,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.harmgain4 = it },
                 )
-                TunerSlider(
+                if (caps.virtualBassRolloff) TunerSlider(
                     title = "滚降增益",
                     value = state.rolloffGain,
                     defaultValue = 0f,
                     range = -50f..50f,
                     onValueChange = { state.rolloffGain = it },
                 )
-                TunerSlider(
+                if (caps.virtualBassBlendLinear) TunerSlider(
                     title = "混合线性增益",
                     value = state.blendLinearGain,
                     defaultValue = 0f,
@@ -547,7 +553,7 @@ internal fun TunerPage(state: TunerState) {
                     allowInput = true,
                     onValueChange = { state.mixBandHigh = it },
                 )
-                if (state.outputMode == 1) {
+                if (caps.virtualBassMode && state.outputMode == 1) {
                     TunerChoiceRow(
                         title = "虚拟低音模式",
                         value = state.virtualBassMode,
@@ -558,7 +564,7 @@ internal fun TunerPage(state: TunerState) {
             }
         }
 
-        item {
+        if (caps.surround) item {
             TunerGroup(
                 title = "环绕增强",
                 summary = "强化侧后方声像的包围感",
@@ -575,7 +581,7 @@ internal fun TunerPage(state: TunerState) {
             }
         }
 
-        item {
+        if (caps.virtualizerAngles) item {
             TunerGroup(
                 title = "虚拟环绕",
                 summary = "把双声道撑成环绕声场",
@@ -606,7 +612,7 @@ internal fun TunerPage(state: TunerState) {
             }
         }
 
-        item {
+        if (caps.volumeBoost) item {
             TunerGroup(
                 title = "音量增强",
                 summary = "抬高整体响度上限",
@@ -738,7 +744,8 @@ private fun TunerGroup(
  * 对白增强：开关打开后，人声增强 / 压背景 从开关卡片正下方整张长出来。
  */
 @Composable
-private fun DialogueSection(state: TunerState) {
+private fun DialogueSection(state: TunerState, caps: DolbyCapabilities) {
+    if (!caps.dialogue) return
     TunerGroup(
         title = "对白增强",
         summary = "开启提高人声存在感",
