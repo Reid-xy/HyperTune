@@ -12,7 +12,7 @@ class AppUpdateCheckerTest {
         val result = AppUpdateChecker.interpret(release("v3.1.0"), "3.0.0")
         assertTrue(result.message.contains("发现新版本 v3.1.0"))
         assertEquals(
-            "https://github.com/hyper-tune/HyperTune/releases/tag/v3.1.0",
+            "https://github.com/Reid-xy/HyperTune/releases/tag/v3.1.0",
             result.releaseUrl,
         )
     }
@@ -35,7 +35,7 @@ class AppUpdateCheckerTest {
     fun unknownVersionNeverPretendsToBeLatest() {
         val result = AppUpdateChecker.interpret(release("weekly-build"), "3.0.0")
         assertTrue(result.message.contains("无法与当前"))
-        assertTrue(result.releaseUrl.orEmpty().startsWith("https://github.com/hyper-tune/HyperTune/"))
+        assertTrue(result.releaseUrl.orEmpty().startsWith("https://github.com/Reid-xy/HyperTune/"))
     }
 
     @Test
@@ -49,7 +49,7 @@ class AppUpdateCheckerTest {
         {
           "tag_name": "$tag",
           "name": "$tag",
-          "html_url": "https://github.com/hyper-tune/HyperTune/releases/tag/$tag"
+          "html_url": "https://github.com/Reid-xy/HyperTune/releases/tag/$tag"
         }
     """.trimIndent()
 }
