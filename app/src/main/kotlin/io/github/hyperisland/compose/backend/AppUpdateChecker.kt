@@ -45,7 +45,7 @@ internal object AppUpdateChecker {
         val tag = release.optString("tag_name").trim()
         require(tag.isNotEmpty()) { "Release 缺少 tag_name" }
         val releaseUrl = release.optString("html_url").trim().takeIf {
-            it.startsWith("https://github.com/hyper-tune/HyperTune/releases/")
+            it.startsWith("https://github.com/Reid-xy/HyperTune/releases/")
         } ?: RELEASES_URL
         val remoteVersion = versionParts(tag)
             ?: versionParts(release.optString("name"))
@@ -100,8 +100,8 @@ internal object AppUpdateChecker {
         return 0
     }
 
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/hyper-tune/HyperTune/releases/latest"
-    private const val RELEASES_URL = "https://github.com/hyper-tune/HyperTune/releases"
+    private const val LATEST_RELEASE_API = "https://api.github.com/repos/Reid-xy/HyperTune/releases/latest"
+    private const val RELEASES_URL = "https://github.com/Reid-xy/HyperTune/releases"
     private const val TIMEOUT_MILLIS = 10_000
     private const val MAX_RESPONSE_BYTES = 64 * 1024
 }
