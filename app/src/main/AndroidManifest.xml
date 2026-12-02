@@ -10,8 +10,8 @@
         <package android:name="me.weishu.kernelsu" />
         <package android:name="com.rifsxd.ksunext" />
         <package android:name="me.bmax.apatch" />
-        <!-- 开发者卡片：检测酷安是否已安装，决定用 App 还是浏览器打开主页。 -->
-        <package android:name="com.coolapk.market" />
+        <!-- 开发者卡片：检测 GitHub App 是否已安装，决定用 App 还是浏览器打开主页。 -->
+        <package android:name="com.github.android" />
     </queries>
 
     <application
