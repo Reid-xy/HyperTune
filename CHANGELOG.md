@@ -3,6 +3,12 @@
 本项目所有重要变更都会记录在此文件中。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.6] - 2026-12-02
+
+### Changed
+- 后端全局优化：所有 Profile 的全部端点强制开启 IEQ / GEQ 开关。
+- `ieq-amount` 统一为 9，`peak-value` 统一为 9999（底层固定调参，不进入 UI）。
+
 ## [3.0.4] - 2026-12-02
 
 ### Added
