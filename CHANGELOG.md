@@ -3,6 +3,22 @@
 本项目所有重要变更都会记录在此文件中。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [26.12.8] - 2026-12-08
+
+### Changed（大重构）
+- **消除冷启动加载**：首次读取原厂杜比配置后，把设备能力、备份信息与调音草稿缓存进本地 SQLite；之后每次启动只读本地数据库，不再读取系统 / 原厂 DAX 配置，打开即用、无检测首屏。
+- **本地 SQLite 数据库**：调音数据从单 JSON 升级为结构化表（每个参数一列），整份配置写入包在数据库事务里，原子提交、要么全成要么全回滚；UI 参数改动防抖落盘，重开 App 从数据库恢复，不被 XML 重读冲掉。
+- **旧数据自动迁移**：老版本残留的 `draft.json` 草稿首次启动自动迁入数据库，升级不丢数据；能力快照 schema 升级到 v3，修复 Android 上解析失败导致空快照的问题。
+- **能力发现层重构**：新增只读的 CapabilityRepository / DolbyCapabilityDiscovery，带配置角色识别、指纹与诊断信息；写回策略集中到 ParameterPolicyRegistry，逐项沿用既有保护集，不改变调音行为。
+- **命名空间统一**：源码目录由 `io/github/hyperisland` 改为 `io/github/HyperTune`，包名 `com.hypertune.app` 不变，可覆盖安装。
+
+### Added
+- 新增 EQ / 低音独立详情页、齿音抑制四声道编辑、IEQ / GEQ 预设支持、虚拟器与多频段动态范围控制入口。
+- 液态玻璃交互增强：弹性滑动条、按压反馈、预测式返回动画、可拖拽选项弹窗。
+
+### Removed
+- 移除单元测试目录（不再随构建运行）。
+
 ## [3.2.0] - 2026-12-03
 
 ### Added

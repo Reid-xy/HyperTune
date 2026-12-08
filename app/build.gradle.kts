@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.hyperisland"
+    namespace = "io.github.HyperTune"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -15,8 +15,8 @@ android {
         applicationId = "com.hypertune.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 28
-        versionName = "3.2.0"
+        versionCode = 29
+        versionName = "26.12.8"
     }
 
     buildFeatures {

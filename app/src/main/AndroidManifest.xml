@@ -26,6 +26,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustNothing"
             android:theme="@style/Theme.HyperTune">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

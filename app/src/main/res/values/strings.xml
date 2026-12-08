@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">HyperTune</string>
     <string name="back">Back</string>
-    <!-- 移植自 HyperIsland 的滑动条数值输入弹窗所需文案 -->
+    <!-- 移植自 HyperTune 的滑动条数值输入弹窗所需文案 -->
     <string name="slider_input_value">数值</string>
     <string name="slider_input_range">范围 %1$s – %2$s</string>
     <string name="cancel">取消</string>
