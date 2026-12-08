@@ -1,7 +1,6 @@
 package io.github.HyperTune.compose.backend
 
 import android.content.Context
-import android.os.Build
 import io.github.HyperTune.BuildConfig
 import io.github.HyperTune.compose.startup.DOLBY_CONFIG_PATH
 import io.github.HyperTune.compose.startup.RootShell
@@ -168,20 +167,25 @@ internal class DolbyRepository(
         mergeConfigurations(verified)
     }
 
-    suspend fun export(configuration: TuningConfiguration, includeDevice: Boolean): String =
-        withContext(Dispatchers.IO) {
-            val metadata = if (includeDevice) {
-                ensureOriginalExists()
-                DolbyXmlEngine.metadata(
-                    xml = rootRead(originalPath(0)),
-                    model = Build.MODEL,
-                    fingerprint = Build.FINGERPRINT,
-                )
-            } else {
-                null
-            }
-            TuningConfigJson.export(configuration, metadata)
-        }
+    /** 基于设备原厂 XML 生成当前调音快照，预设保存的是完整原始 XML，不做 JSON 重建。 */
+    suspend fun createPresetXml(configuration: TuningConfiguration): String = withContext(Dispatchers.IO) {
+        ensureOriginalExists()
+        check(configFiles.isNotEmpty()) { "没有检测到可用的杜比配置文件" }
+        DolbyXmlEngine.apply(rootRead(originalPath(0)), configuration)
+    }
+
+    /** 将完整预设 XML 安装到设置阶段识别出的主配置路径，不覆盖其它独立配置文件。 */
+    suspend fun applyPresetXml(xml: String): TuningConfiguration = withContext(Dispatchers.IO) {
+        ensureOriginalExists()
+        val files = configFiles
+        check(files.isNotEmpty()) { "没有检测到可用的杜比配置文件" }
+        require(xml.toByteArray(Charsets.UTF_8).size in 1..MAX_XML_BYTES) { "预设 XML 大小无效" }
+        val checked = TuningConfigurationMapper.read(xml)
+        // 预设是单个 dax-default.xml，只替换设置阶段识别出的主配置，不覆盖其它独立配置文件。
+        installModule(xml, files.first(), 0)
+        saveWorkingAfterInstall(0, xml)
+        checked
+    }
 
     suspend fun originalBackupSize(): Long = withContext(Dispatchers.IO) {
         configFiles.indices.sumOf { index -> if (fileExists(originalPath(index))) fileSize(originalPath(index)) else 0L }

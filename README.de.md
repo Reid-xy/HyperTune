@@ -163,7 +163,7 @@ Die Dokumentation enthält echte Gespräche, Probleme und Überarbeitungsschritt
 
 Vielen Dank an die Entwickler der folgenden Open-Source-Projekte:
 
-- HyperIsland — Referenz für das UI-Design
+- HyperTune — Referenz für das UI-Design
 - [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler) — Referenz für Seitenlayout und Einrichtungsablauf
 - HyperLight — Ideen zur Geräteunterstützung und zum Moduldesign
 - [Miuix](https://github.com/yukonggao/miuix) — UI-Komponenten

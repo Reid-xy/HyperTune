@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,14 +187,17 @@ internal fun PageScaffold(
 
 /**
  * 全界面通用的菜单按钮：循环箭头图标，点击转一圈并展开玻璃浮层，
- * 浮层里是写入 / 重启 / 恢复原厂 / 删除，位置与逻辑同 HyperTune。
+ * 浮层包含写入、重启、全局杜比、预设与恢复原厂。
  */
-private enum class PendingMenuAction { WRITE_REBOOT, RESTORE, DELETE_FIRST, DELETE_SECOND, TOGGLE_GLOBAL_DOLBY }
+internal val LocalOpenPresets = staticCompositionLocalOf<() -> Unit> { {} }
+
+private enum class PendingMenuAction { WRITE_REBOOT, RESTORE, TOGGLE_GLOBAL_DOLBY }
 private data class MenuResult(val title: String, val message: String, val offerReboot: Boolean = false)
 
 @Composable
 internal fun MenuAction() {
     val session = LocalTunerSession.current ?: return
+    val openPresets = LocalOpenPresets.current
     val scope = rememberCoroutineScope()
     val expanded = remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -282,13 +286,13 @@ internal fun MenuAction() {
                 fontSize = 12.sp,
             )
         }
+        GlassPopupItem(text = "预设", selected = false, onClick = {
+            expanded.value = false
+            openPresets()
+        })
         GlassPopupItem(text = "恢复原厂", selected = false, onClick = {
             expanded.value = false
             pending = PendingMenuAction.RESTORE
-        })
-        GlassPopupItem(text = "卸载 HyperTune", selected = false, onClick = {
-            expanded.value = false
-            pending = PendingMenuAction.DELETE_FIRST
         })
     }
 
@@ -297,8 +301,6 @@ internal fun MenuAction() {
         title = when (pending) {
             PendingMenuAction.WRITE_REBOOT -> "确认是否写入并重启"
             PendingMenuAction.RESTORE -> "确认是否恢复原厂"
-            PendingMenuAction.DELETE_FIRST -> "确认是否卸载"
-            PendingMenuAction.DELETE_SECOND -> "二次确认"
             PendingMenuAction.TOGGLE_GLOBAL_DOLBY ->
                 if (session.globalDolbyEnabled) "确认是否关闭全局杜比" else "确认是否开启全局杜比"
             null -> ""
@@ -309,8 +311,6 @@ internal fun MenuAction() {
             val body = when (pending) {
                 PendingMenuAction.WRITE_REBOOT -> ""
                 PendingMenuAction.RESTORE -> ""
-                PendingMenuAction.DELETE_FIRST -> ""
-                PendingMenuAction.DELETE_SECOND -> "是否卸载"
                 PendingMenuAction.TOGGLE_GLOBAL_DOLBY -> ""
                 null -> ""
             }
@@ -344,15 +344,6 @@ internal fun MenuAction() {
                                     offerReboot = true,
                                 )
                             }
-                            PendingMenuAction.DELETE_FIRST -> pending = PendingMenuAction.DELETE_SECOND
-                            PendingMenuAction.DELETE_SECOND -> runAction("正在卸载") {
-                                session.uninstallEverything()
-                                MenuResult(
-                                    "卸载成功",
-                                    "",
-                                    offerReboot = true,
-                                )
-                            }
                             PendingMenuAction.TOGGLE_GLOBAL_DOLBY -> runAction(if (session.globalDolbyEnabled) "正在关闭全局杜比" else "正在开启全局杜比") {
                                 val turningOn = !session.globalDolbyEnabled
                                 session.setGlobalDolby(turningOn)
@@ -367,7 +358,7 @@ internal fun MenuAction() {
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(if (pending == PendingMenuAction.DELETE_SECOND) "确认卸载" else "确认") }
+                ) { Text("确认") }
             }
         }
     }

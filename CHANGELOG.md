@@ -13,6 +13,7 @@
 - **命名空间统一**：源码目录由 `io/github/hyperisland` 改为 `io/github/HyperTune`，包名 `com.hypertune.app` 不变，可覆盖安装。
 
 ### Added
+- **预设系统**：新增 PresetStore / PresetManagerSheet，可一键套用内置或用户自定义杜比预设，支持导入 / 导出 / 创建 / 删除预设；内置 4 套样机预设（Motorola Signature 27、Redmi K100 Pro Max、Xiaomi 18 Pro Max、Xiaomi Pad 7 Ultra）。
 - 新增 EQ / 低音独立详情页、齿音抑制四声道编辑、IEQ / GEQ 预设支持、虚拟器与多频段动态范围控制入口。
 - 液态玻璃交互增强：弹性滑动条、按压反馈、预测式返回动画、可拖拽选项弹窗。
 

@@ -146,17 +146,13 @@ internal class TunerSession(
         sourceDescription = "原厂备份（重启后恢复）"
     }
 
-    suspend fun export(includeDevice: Boolean): String = repository.export(snapshot(), includeDevice)
+    suspend fun createPresetXml(): String = repository.createPresetXml(snapshot())
 
-    suspend fun import(text: String) {
-        val configuration = TuningConfigJson.import(
-            text,
-            fallbackIeqPresets = tunerState.ieqPresets,
-            fallbackIeqNumericIds = tunerState.ieqNumericIds,
-            fallbackGeqPresets = tunerState.geqPresets,
-        )
-        apply(configuration)
-        sourceDescription = "已导入分享配置，尚未写入"
+    suspend fun applyPresetXml(xml: String) {
+        check(initialized) { "配置尚未加载" }
+        val applied = repository.applyPresetXml(xml)
+        apply(applied)
+        sourceDescription = "已应用预设配置（重启后生效）"
     }
 
     /** 开启/关闭全局杜比；写入后需重启生效。 */

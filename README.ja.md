@@ -163,7 +163,7 @@ HyperTune は、作者と AI コーディングアシスタントとの対話を
 
 以下のオープンソースプロジェクトと開発者の皆さまに感謝します。
 
-- HyperIsland：UI デザインの参考
+- HyperTune：UI デザインの参考
 - [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler)：画面構成と初期設定フローの参考
 - HyperLight：端末対応とモジュール設計のアイデア
 - [Miuix](https://github.com/yukonggao/miuix)：UI コンポーネント

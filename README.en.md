@@ -163,7 +163,7 @@ The record preserves real discussions, problems, and iterations, and may be usef
 
 Thanks to the developers of these open-source projects:
 
-- HyperIsland — UI design reference
+- HyperTune — UI design reference
 - [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler) — reference for page layouts and setup flow
 - HyperLight — ideas for device support and module design
 - [Miuix](https://github.com/yukonggao/miuix) — UI components

@@ -28,8 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import io.github.HyperTune.compose.backend.BackupRestoreSheet
 import io.github.HyperTune.compose.backend.LocalTunerSession
+import io.github.HyperTune.compose.backend.PresetManagerSheet
 import io.github.HyperTune.compose.backend.TunerSession
 import io.github.HyperTune.compose.component.BarBackdropContent
 import io.github.HyperTune.compose.component.BarBlurHost
@@ -44,6 +44,7 @@ import io.github.HyperTune.compose.component.predictiveNavigationBackground
 import io.github.HyperTune.compose.component.rememberPredictiveNavigationLayerState
 import io.github.HyperTune.compose.component.requiresBackdropCapture
 import io.github.HyperTune.compose.page.AboutPage
+import io.github.HyperTune.compose.page.LocalOpenPresets
 import io.github.HyperTune.compose.page.AdvancedPage
 import io.github.HyperTune.compose.page.MbdrcDetailPage
 import io.github.HyperTune.compose.page.BassDetailPage
@@ -108,7 +109,7 @@ internal fun TunerApp(
         onSessionReady(session)
         onDispose { }
     }
-    var showBackupRestore by remember { mutableStateOf(false) }
+    var showPresetManager by remember { mutableStateOf(false) }
 
     // ===== 三级导航目标（HyperTune 三级架构）=====
     var detailTarget by remember { mutableStateOf<DetailTarget?>(null) }
@@ -245,7 +246,10 @@ internal fun TunerApp(
         onDismiss = { closeExtension() },
     )
 
-    CompositionLocalProvider(LocalTunerSession provides session) {
+    CompositionLocalProvider(
+        LocalTunerSession provides session,
+        LocalOpenPresets provides { showPresetManager = true },
+    ) {
         BarBlurHost(
             captureForEffects = true,
             captureForGlass = false,
@@ -296,7 +300,7 @@ internal fun TunerApp(
                                     onOpenMbdrc = { openDetail(DetailTarget.Mbdrc) },
                                     onOpenVirtualizer = { openDetail(DetailTarget.Virtualizer) },
                                 )
-                                3 -> AboutPage(onOpenBackupRestore = { showBackupRestore = true })
+                                3 -> AboutPage()
                             }
                         }
                     }
@@ -454,11 +458,8 @@ internal fun TunerApp(
 
         }
         }
-        if (showBackupRestore) {
-            BackupRestoreSheet(
-                session = session,
-                onDismiss = { showBackupRestore = false },
-            )
+        if (showPresetManager) {
+            PresetManagerSheet(session = session, onDismiss = { showPresetManager = false })
         }
     }
 }

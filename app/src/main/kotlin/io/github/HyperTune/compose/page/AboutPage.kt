@@ -79,7 +79,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Backup
 import top.yukonga.miuix.kmp.icon.extended.Community
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.Update
@@ -91,7 +90,7 @@ import kotlin.math.sin
 
 /** 最后一页：版式与动效移植自 HyperTune AboutPage（全屏 Hero + 渐隐动画背景 + 分组卡片）。 */
 @Composable
-internal fun AboutPage(onOpenBackupRestore: () -> Unit) {
+internal fun AboutPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -216,11 +215,6 @@ internal fun AboutPage(onOpenBackupRestore: () -> Unit) {
                 item {
                     SectionTitle("模块")
                     AppCard(modifier = Modifier.fillMaxWidth()) {
-                        SettingsActionWithArrow(
-                            title = "备份与恢复",
-                            icon = MiuixIcons.Backup,
-                            onClick = onOpenBackupRestore,
-                        )
                         SettingsActionWithArrow(
                             title = "检查更新",
                             icon = MiuixIcons.Update,
