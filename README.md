@@ -59,9 +59,8 @@ HyperTune/
 
 本项目在设计与实现上参考了以下开源项目，感谢它们的开发者：
 
-- HyperTune — 液态玻璃顶 / 底栏与组件设计参照
+- HyperIsland — UI设计参照
 - [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler) — 页面布局、首次设置流程与 README 结构参照
-- HyperLight — 设备适配与模块思路参照
 
 ---
 
