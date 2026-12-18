@@ -70,6 +70,4 @@ HyperTune/
 
 <div align="center">
 
-Made with ☕ and a lot of AI conversations by **清高的泡泡**
-
 </div>
