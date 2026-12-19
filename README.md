@@ -4,7 +4,7 @@
 
 # HyperTune
 
-### 让所有支持杜比全景声的安卓设备，交给用户自己调
+### 让所有支持杜比全景声的安卓设备，实现dax配置可视化
 
 简体中文
 
@@ -16,24 +16,22 @@
 
 ---
 
-## 前言：为什么会有这个项目
+## 前言：HyperTune要解决的问题是
 
-市面上的 Magisk 调音模块，绝大多数是**作者调好之后发给社区**的成品：用户能听到什么、不能听到什么，完全取决于作者怎么调；很多模块还**绑定特定机型**，换一台设备就用不了。用户既不知道里面改了什么，也没法按自己的耳朵和口味去微调。
+发布者认为每次调音都要去dax配置文件找参数调节 认为很不方便 并且有可能上一秒调完这个参数 下一秒就不知道这个参数是干嘛的了 于是作者决定将dax文件可视化 用于方便调音
 
-HyperTune 想解决的就是这件事：**把调音的权力交还给用户本人。**
+## 实现：
+发布者通过了解发现支持杜比全景声的安卓设备，根目录里都藏着一份杜比配置文件（不同厂商文件名各异，如 `dax-default.xml`、`dax-default-spatializer.xml`、`dax-moto_1.xml`、`multimedia_dolby_dax_default.xml` 等）。这里面藏着对白增强、低音增强、虚拟低音、环绕、EQ 等几十个参数，项目做的就是把这些参数变成一套**可视化、可实时调整的界面**，让折腾者像调节手机音效一样，亲手调出自己喜欢的声音。
 
-支持杜比全景声的安卓设备，系统里都藏着一份杜比配置文件（不同厂商文件名各异，如 `dax-default.xml`、`dax-default-spatializer.xml`、`dax-moto_1.xml`、`multimedia_dolby_dax_default.xml` 等）。这里面藏着对白增强、低音增强、虚拟低音、环绕、EQ 等几十个参数，只是它们一直以“看不懂的 XML”形式存在，普通用户无从下手。HyperTune 做的，就是把这些参数变成一套**可视化、可实时调整的界面**，让用户像调节手机音效一样，亲手调出自己喜欢的声音——不再依赖任何人预制好的方案。
-
-> 本项目**不限品牌**：只要以下任一目录存在（按频率排序），即视为设备支持杜比全景声，可以使用：`/vendor/etc/dolby`、`/odm/etc/dolby`、`/system/vendor/etc/dolby`、`/system/etc/dolby`、`/system/system/vendor/etc/dolby`、`/system/system/etc/dolby`、`/oppo_product/vendor_overlay`、`/etc/dolby`。目录下的**全部** `.xml` 都会被收录并逐一修改（default 主音色 / spatializer 环绕声场 / moto_1~6 听感方案 / 地区机型专属），文件名不限。
+> 本项目**不限品牌**：只要以下任一目录存在dax配置文件，即视为设备支持杜比全景声
 
 ## 支持的设备与环境
 
-- **设备**：任意内置杜比全景声配置的安卓设备（不限品牌）
+- **设备**：任意内置杜比全景声配置的安卓设备
 - **系统**：Android 13 – 16（`minSdk 33` / `targetSdk 36`）
-- **Root**：已授权 Root。Magisk 系（含 Alpha / Delta）无需额外组件；KernelSU / APatch 需安装元模块（如 [NoMount](https://github.com/maxsteeel/nomount)）以挂载模块。
-- **配置文件**：任一已知目录存在即视为支持（`/vendor/etc/dolby`、`/odm/etc/dolby`、`/system/vendor/etc/dolby`、`/system/etc/dolby`、`/system/system/vendor/etc/dolby`、`/system/system/etc/dolby`、`/oppo_product/vendor_overlay`、`/etc/dolby`）；目录下全部 `.xml` 都会被收录并逐一修改。
+- **条件**：设备拥有root
 
-首次打开会完成 Root、杜比配置与挂载环境检测，通过后进入调音界面，且**只在首次打开时检查**。后续每次打开都在后台静默读取，不显示任何检测首屏。
+首次打开会完成杜比配置与挂载环境检测，通过后进入调音界面。
 
 ## 目录结构
 
