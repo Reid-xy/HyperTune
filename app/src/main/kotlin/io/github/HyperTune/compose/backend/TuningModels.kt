@@ -68,19 +68,6 @@ internal data class IeqPresetConfiguration(
     val bands: List<IeqBandConfiguration>,
 )
 
-/** GEQ 预设也按 DAX 实际频段数量保存，不受 UI 十段均衡器影响。 */
-internal data class GraphicEqualizerBandConfiguration(
-    val frequency: Double,
-    val gain: Double,
-    val attributes: Map<String, String> = emptyMap(),
-)
-
-internal data class GraphicEqualizerPresetConfiguration(
-    val id: String,
-    val name: String,
-    val bands: List<GraphicEqualizerBandConfiguration>,
-)
-
 /**
  * 场景级参数：位于 profile 的 endpoint_type 内，按 Profile 独立读写。
  * 用户切换场景时，这些值随场景切换；外放 / 耳机各自一套。
@@ -461,8 +448,6 @@ internal data class TuningConfiguration(
     val ieqPresets: List<IeqPresetConfiguration> = emptyList(),
     /** 新版 DAX 使用数字 ID + name + ieq_preset 引用；旧版使用字符串 ID + preset 引用。 */
     val ieqNumericIds: Boolean = false,
-    /** 全部 GEQ 预设定义；解析和分享均保留 DAX 原始频段数量。 */
-    val geqPresets: List<GraphicEqualizerPresetConfiguration> = emptyList(),
     /**
      * 全局统一视图各自的参数（仅草稿/分享携带，DAX XML 里没有独立存储）。
      * null 表示未提供，加载方回退到「动态」场景作为汇总基准。

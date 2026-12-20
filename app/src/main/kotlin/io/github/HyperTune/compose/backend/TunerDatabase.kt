@@ -21,7 +21,6 @@ import android.database.sqlite.SQLiteOpenHelper
  * - tuning_params        tuning 级参数（外放/耳机各一行），27 列
  * - eq_bands             图形均衡器频段（外放/耳机各 10 行）
  * - ieq_presets / ieq_bands       IEQ 预设与频段
- * - geq_presets / geq_bands       GEQ 预设与频段
  * - band_attributes      频段的 XML 原始属性（半结构化 KV，按行存）
  */
 internal class TunerDatabase(context: Context) :
@@ -36,8 +35,6 @@ internal class TunerDatabase(context: Context) :
         db.execSQL(CREATE_EQ_BANDS)
         db.execSQL(CREATE_IEQ_PRESETS)
         db.execSQL(CREATE_IEQ_BANDS)
-        db.execSQL(CREATE_GEQ_PRESETS)
-        db.execSQL(CREATE_GEQ_BANDS)
         db.execSQL(CREATE_BAND_ATTRIBUTES)
     }
 
@@ -280,7 +277,6 @@ internal class TunerDatabase(context: Context) :
         val speakerTuning = loadTuning(db, CHANNEL_SPEAKER)
         val headphoneTuning = loadTuning(db, CHANNEL_HEADPHONE)
         val ieqPresets = loadPresets(db, TABLE_IEQ_PRESETS, TABLE_IEQ_BANDS, "ieq")
-        val geqPresets = loadGeqPresets(db)
 
         return TuningConfiguration(
             profiles = profiles,
@@ -290,7 +286,6 @@ internal class TunerDatabase(context: Context) :
             headphoneUnified = metaRow[COL_HEADPHONE_UNIFIED] as Boolean,
             ieqPresets = ieqPresets,
             ieqNumericIds = metaRow[COL_IEQ_NUMERIC_IDS] as Boolean,
-            geqPresets = geqPresets,
             speakerUnifiedScene = loadScene(db, SCOPE_UNIFIED, POSITION_UNIFIED, CHANNEL_SPEAKER),
             headphoneUnifiedScene = loadScene(db, SCOPE_UNIFIED, POSITION_UNIFIED, CHANNEL_HEADPHONE),
         )
@@ -353,23 +348,6 @@ internal class TunerDatabase(context: Context) :
                         put("target", band.target)
                     })
                     writeAttributes(db, "ieq", pi, bi, band.attributes)
-                }
-            }
-
-            configuration.geqPresets.forEachIndexed { pi, preset ->
-                db.insert(TABLE_GEQ_PRESETS, null, ContentValues().apply {
-                    put("preset_position", pi)
-                    put("preset_id", preset.id)
-                    put("name", preset.name)
-                })
-                preset.bands.forEachIndexed { bi, band ->
-                    db.insert(TABLE_GEQ_BANDS, null, ContentValues().apply {
-                        put("preset_position", pi)
-                        put("band_position", bi)
-                        put("frequency", band.frequency)
-                        put("gain", band.gain)
-                    })
-                    writeAttributes(db, "geq", pi, bi, band.attributes)
                 }
             }
 
@@ -653,35 +631,6 @@ internal class TunerDatabase(context: Context) :
         result
     }
 
-    private fun loadGeqPresets(db: SQLiteDatabase): List<GraphicEqualizerPresetConfiguration> =
-        db.query(
-            TABLE_GEQ_PRESETS, arrayOf("preset_position", "preset_id", "name"),
-            null, null, null, null, "preset_position ASC",
-        ).use { c ->
-            val result = mutableListOf<GraphicEqualizerPresetConfiguration>()
-            while (c.moveToNext()) {
-                val pos = c.integer("preset_position")
-                val bands = db.query(
-                    TABLE_GEQ_BANDS, arrayOf("band_position", "frequency", "gain"),
-                    "preset_position=?", arrayOf(pos.toString()), null, null, "band_position ASC",
-                ).use { bc ->
-                    val list = mutableListOf<GraphicEqualizerBandConfiguration>()
-                    while (bc.moveToNext()) {
-                        list += GraphicEqualizerBandConfiguration(
-                            frequency = bc.dbl("frequency"),
-                            gain = bc.dbl("gain"),
-                            attributes = loadAttributes(db, "geq", pos, bc.integer("band_position")),
-                        )
-                    }
-                    list
-                }
-                result += GraphicEqualizerPresetConfiguration(
-                    id = c.str("preset_id"), name = c.str("name"), bands = bands,
-                )
-            }
-            result
-        }
-
     private fun writeAttributes(
         db: SQLiteDatabase, owner: String, presetPos: Int, bandPos: Int, attrs: Map<String, String>,
     ) {
@@ -788,8 +737,6 @@ internal class TunerDatabase(context: Context) :
         private const val TABLE_EQ_BANDS = "eq_bands"
         private const val TABLE_IEQ_PRESETS = "ieq_presets"
         private const val TABLE_IEQ_BANDS = "ieq_bands"
-        private const val TABLE_GEQ_PRESETS = "geq_presets"
-        private const val TABLE_GEQ_BANDS = "geq_bands"
         private const val TABLE_BAND_ATTRIBUTES = "band_attributes"
 
         private const val SCOPE_PROFILE = "profile"
@@ -892,8 +839,7 @@ internal class TunerDatabase(context: Context) :
 
         private val DATA_TABLES = listOf(
             TABLE_PROFILES, TABLE_ENDPOINTS, TABLE_SCENE_PARAMS, TABLE_TUNING_PARAMS,
-            TABLE_EQ_BANDS, TABLE_IEQ_PRESETS, TABLE_IEQ_BANDS, TABLE_GEQ_PRESETS,
-            TABLE_GEQ_BANDS, TABLE_BAND_ATTRIBUTES,
+            TABLE_EQ_BANDS, TABLE_IEQ_PRESETS, TABLE_IEQ_BANDS, TABLE_BAND_ATTRIBUTES,
         )
         private val ALL_DATA_AND_META_TABLES = DATA_TABLES + TABLE_META
 
@@ -1012,20 +958,6 @@ internal class TunerDatabase(context: Context) :
             CREATE TABLE $TABLE_IEQ_BANDS (
                 preset_position INTEGER NOT NULL, band_position INTEGER NOT NULL,
                 frequency REAL NOT NULL, target REAL NOT NULL,
-                PRIMARY KEY (preset_position, band_position)
-            )
-        """.trimIndent()
-
-        private val CREATE_GEQ_PRESETS = """
-            CREATE TABLE $TABLE_GEQ_PRESETS (
-                preset_position INTEGER PRIMARY KEY, preset_id TEXT NOT NULL, name TEXT NOT NULL
-            )
-        """.trimIndent()
-
-        private val CREATE_GEQ_BANDS = """
-            CREATE TABLE $TABLE_GEQ_BANDS (
-                preset_position INTEGER NOT NULL, band_position INTEGER NOT NULL,
-                frequency REAL NOT NULL, gain REAL NOT NULL,
                 PRIMARY KEY (preset_position, band_position)
             )
         """.trimIndent()

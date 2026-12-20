@@ -1,7 +1,6 @@
 package io.github.HyperTune.compose.startup
 
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -81,28 +80,12 @@ internal class SetupInspector(
         }
     }
 
-    suspend fun inspectRootEnvironment(): Pair<RootManagerProbe, MountProbe> = withContext(Dispatchers.IO) {
-        val result = shell.run(MANAGER_PROBE_COMMAND, COMMAND_TIMEOUT_MILLIS)
-        if (!result.isSuccess) {
-            return@withContext RootManagerProbe(RootManager.UNKNOWN, null) to MountProbe(
-                readiness = MountReadiness.UNAVAILABLE,
-                strategy = null,
-            )
-        }
-        RootProbeParser.parseManager(result.stdout)
-    }
-
     fun assessConfig(device: DeviceIdentity, snapshot: DolbyConfigSnapshot): ConfigChangeAssessment =
         store.assessAndStore(
             snapshot = snapshot,
             currentFingerprint = device.buildFingerprint,
             buildDateUtc = device.buildDateUtc,
         )
-
-    fun rootManagerLaunchIntent(): Intent? = RootManager.entries.firstNotNullOfOrNull { manager ->
-        val packageName = manager.packageName ?: return@firstNotNullOfOrNull null
-        runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull()
-    }
 
     private fun readProp(key: String): String? = runCatching {
         val process = ProcessBuilder("/system/bin/getprop", key)
@@ -155,45 +138,5 @@ internal class SetupInspector(
             printf 'STATE=OK\nDOLBYDIR=%s\nCOUNT=%s\n' "${'$'}DOLBYDIR" "${'$'}IDX"
         """.trimIndent()
 
-        val MANAGER_PROBE_COMMAND = """
-            MANAGER=UNKNOWN
-            VERSION=
-            if [ -d /data/adb/ap ] || command -v apd >/dev/null 2>&1; then
-              MANAGER=APATCH
-              VERSION=$(apd --version 2>/dev/null | head -n 1)
-            elif [ -d /data/adb/ksu ] || command -v ksud >/dev/null 2>&1; then
-              MANAGER=KERNEL_SU
-              if pm path com.rifsxd.ksunext >/dev/null 2>&1; then
-                MANAGER=KERNEL_SU_NEXT
-              fi
-              VERSION=$(ksud --version 2>/dev/null | head -n 1)
-            elif [ -d /data/adb/magisk ] || command -v magisk >/dev/null 2>&1; then
-              MANAGER=MAGISK
-              VERSION=$(magisk -v 2>/dev/null | head -n 1)
-            fi
-            MOUNT=UNAVAILABLE
-            META=
-            if [ "${'$'}MANAGER" = MAGISK ]; then
-              if [ -d /data/adb/modules ] && [ -d /data/adb/magisk ]; then
-                MOUNT=READY
-              fi
-            elif [ "${'$'}MANAGER" = KERNEL_SU ] || [ "${'$'}MANAGER" = KERNEL_SU_NEXT ] || [ "${'$'}MANAGER" = APATCH ]; then
-              MOUNT=NEEDS_METAMODULE
-              for PROP in /data/adb/modules/*/module.prop; do
-                [ -f "${'$'}PROP" ] || continue
-                DIR=${'$'}{PROP%/module.prop}
-                [ ! -f "${'$'}DIR/disable" ] || continue
-                [ ! -f "${'$'}DIR/remove" ] || continue
-                if grep -Eq '^metamodule=(1|true)[[:space:]]*${'$'}' "${'$'}PROP"; then
-                  META="${'$'}DIR"
-                  MOUNT=READY
-                  break
-                fi
-              done
-            elif [ "${'$'}MANAGER" = UNKNOWN ]; then
-              MOUNT=UNKNOWN_MANAGER
-            fi
-            printf 'MANAGER=%s\nVERSION=%s\nMOUNT=%s\nMETA=%s\n' "${'$'}MANAGER" "${'$'}VERSION" "${'$'}MOUNT" "${'$'}META"
-        """.trimIndent()
     }
 }

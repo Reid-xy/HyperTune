@@ -31,13 +31,10 @@ internal class SetupStore(context: Context) {
     }
 
     fun markCompleted(report: SetupReport) {
-        // 模块由 Root 管理器开机挂载；这里记录管理器信息、完成状态与全部真实配置路径。
         val files = report.configFiles.ifEmpty { listOf(report.configPath) }
         prefs.edit()
             .putInt(KEY_SCHEMA, SCHEMA_VERSION)
             .putBoolean(KEY_COMPLETED, true)
-            .putString(KEY_MANAGER, report.manager.manager.id)
-            .putString(KEY_MANAGER_VERSION, report.manager.version.orEmpty())
             .putString(KEY_CONFIG_PATH, report.configPath)
             .putString(KEY_CONFIG_FILES, files.joinToString("\n"))
             .apply()
@@ -56,15 +53,6 @@ internal class SetupStore(context: Context) {
             .orEmpty()
         return stored.ifEmpty { dolbyConfigPath()?.let(::listOf).orEmpty() }
     }
-
-    fun selectedRootManager(): RootManager = RootManager.fromId(prefs.getString(KEY_MANAGER, null))
-
-    fun selectedManagerVersion(): String? = prefs.getString(KEY_MANAGER_VERSION, null)
-        ?.takeIf(String::isNotBlank)
-
-    fun selectedMountStrategy(): MountStrategy? = MountStrategy.fromId(
-        prefs.getString(KEY_MOUNT_STRATEGY, null),
-    )
 
     private fun readBaseline(): DolbyBaseline? {
         val modified = prefs.getLong(KEY_BASELINE_MTIME, -1L)
@@ -92,9 +80,6 @@ internal class SetupStore(context: Context) {
         const val SCHEMA_VERSION = 1
         const val KEY_SCHEMA = "schema"
         const val KEY_COMPLETED = "completed"
-        const val KEY_MANAGER = "manager"
-        const val KEY_MANAGER_VERSION = "manager_version"
-        const val KEY_MOUNT_STRATEGY = "mount_strategy"
         const val KEY_CONFIG_PATH = "config_path"
         const val KEY_CONFIG_FILES = "config_files"
         const val KEY_BASELINE_MTIME = "baseline_mtime"

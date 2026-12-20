@@ -32,21 +32,6 @@ internal object TuningConfigJson {
                 }
             })
             .put("ieq_numeric_ids", configuration.ieqNumericIds)
-            .put("geq_presets", JSONArray().apply {
-                configuration.geqPresets.forEach { preset ->
-                    put(JSONObject()
-                        .put("id", preset.id)
-                        .put("name", preset.name)
-                        .put("bands", JSONArray().apply {
-                            preset.bands.forEach { band ->
-                                put(JSONObject()
-                                    .put("frequency", band.frequency)
-                                    .put("gain", band.gain)
-                                    .put("attributes", JSONObject(band.attributes)))
-                            }
-                        }))
-                }
-            })
             .put("profiles", JSONArray().apply {
                 configuration.profiles.forEach { profile ->
                     put(JSONObject()
@@ -78,7 +63,6 @@ internal object TuningConfigJson {
         text: String,
         fallbackIeqPresets: List<IeqPresetConfiguration> = emptyList(),
         fallbackIeqNumericIds: Boolean = false,
-        fallbackGeqPresets: List<GraphicEqualizerPresetConfiguration> = emptyList(),
     ): TuningConfiguration {
         require(text.length <= 1024 * 1024) { "分享配置超过 1 MiB" }
         val root = JSONObject(text)
@@ -104,21 +88,6 @@ internal object TuningConfigJson {
                 }?.ifEmpty { listOf("speaker", "headphone") } ?: listOf("speaker", "headphone"),
             )
         }
-        val geqPresetsJson = root.optJSONArray("geq_presets")
-        val geqPresets = geqPresetsJson?.let { array -> (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            val bands = item.optJSONArray("bands") ?: JSONArray()
-            GraphicEqualizerPresetConfiguration(
-                id = item.getString("id"),
-                name = item.optString("name"),
-                bands = (0 until bands.length()).map { bandIndex ->
-                    val band = bands.getJSONObject(bandIndex)
-                    GraphicEqualizerBandConfiguration(
-                        band.getDouble("frequency"), band.getDouble("gain"), band.optJSONObject("attributes").toStringMap(),
-                    )
-                },
-            )
-        } } ?: emptyList()
         val presetsJson = root.optJSONArray("ieq_presets")
         val presets = presetsJson?.let { array -> (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
@@ -147,7 +116,6 @@ internal object TuningConfigJson {
             headphoneUnified = root.optBoolean("headphone_unified", false),
             ieqPresets = if (root.has("ieq_presets")) presets else fallbackIeqPresets,
             ieqNumericIds = if (root.has("ieq_numeric_ids")) root.optBoolean("ieq_numeric_ids", false) else fallbackIeqNumericIds,
-            geqPresets = if (root.has("geq_presets")) geqPresets else fallbackGeqPresets,
             speakerUnifiedScene = unifiedScene("speaker_unified_scene"),
             headphoneUnifiedScene = unifiedScene("headphone_unified_scene"),
         )

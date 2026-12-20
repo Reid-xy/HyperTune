@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 /**
  * 最小化只读偏好仓库，仅服务于 LiquidGlass 顶/底栏移植代码所需的偏好读取接口。
  *
- * 保留与原 HyperTune 一致的存储名与前缀（FlutterSharedPreferences / flutter.），
+ * 保留与原 HyperIsland 一致的存储名与前缀（FlutterSharedPreferences / flutter.），
  * 只裁剪掉与灵动岛 Xposed 业务无关的配置读写方法，不改变任何 UI 设计逻辑。
  */
 class FlutterPrefsRepository(context: Context) {

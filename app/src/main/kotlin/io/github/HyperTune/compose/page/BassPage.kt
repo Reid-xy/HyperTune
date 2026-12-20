@@ -36,7 +36,7 @@ private fun CapabilitySnapshot?.hasUiParameter(id: String, fallback: Boolean = f
 
 /**
  * 低音入口页：低音增强 / 虚拟低音两个 `>` 入口（非开关，点击进详情）。
- * 卡片与调节器一致，均为 HyperTune 设置页岛分支同款 AppCard。
+ * 卡片与调节器一致，均为 HyperIsland 设置页岛分支同款 AppCard。
  */
 @Composable
 internal fun BassDetailPage(

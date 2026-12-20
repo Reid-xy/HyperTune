@@ -52,6 +52,7 @@ import io.github.HyperTune.compose.page.BassEnhancerDetailPage
 import io.github.HyperTune.compose.page.VirtualBassDetailPage
 import io.github.HyperTune.compose.page.VirtualBassMixDetailPage
 import io.github.HyperTune.compose.page.EqPage
+import io.github.HyperTune.compose.page.SpeakerCorrectionPage
 import io.github.HyperTune.compose.page.EqState
 import io.github.HyperTune.compose.page.ProfileDetailPage
 import io.github.HyperTune.compose.page.RegulatorChild
@@ -72,7 +73,7 @@ import top.yukonga.miuix.kmp.icon.extended.Tune
 import kotlin.math.abs
 
 /**
- * 详情页目标，按三级导航层级分类（与 HyperTune AppShell 的 detail / nested / extension 三层对应）：
+ * 详情页目标，按三级导航层级分类（与 HyperIsland AppShell 的 detail / nested / extension 三层对应）：
  * - 一级 detail（从主 pager 打开）：Profile / Regulator / Bass / Mbdrc
  * - 二级 nested（从一级页打开）：RegulatorChildPage / BassEnhancer / VirtualBass
  * - 三级 extension（从二级页打开）：VirtualBassMix
@@ -84,6 +85,7 @@ private sealed interface DetailTarget {
     data object Bass : DetailTarget
     data object Mbdrc : DetailTarget
     data object Virtualizer : DetailTarget
+    data object SpeakerCorrection : DetailTarget
     // 二级 nested
     data class RegulatorChildPage(val child: RegulatorChild) : DetailTarget
     data object BassEnhancer : DetailTarget
@@ -111,11 +113,11 @@ internal fun TunerApp(
     }
     var showPresetManager by remember { mutableStateOf(false) }
 
-    // ===== 三级导航目标（HyperTune 三级架构）=====
+    // ===== 三级导航目标（HyperIsland 三级架构）=====
     var detailTarget by remember { mutableStateOf<DetailTarget?>(null) }
     var nestedTarget by remember { mutableStateOf<DetailTarget?>(null) }
     var extensionTarget by remember { mutableStateOf<DetailTarget?>(null) }
-    // 退出动画期间保持最后一个路由，避免 visible 变 false 时内容瞬间消失（HyperTune renderedXxx）。
+    // 退出动画期间保持最后一个路由，避免 visible 变 false 时内容瞬间消失（HyperIsland renderedXxx）。
     var renderedDetailTarget by remember { mutableStateOf<DetailTarget?>(null) }
     var renderedNestedTarget by remember { mutableStateOf<DetailTarget?>(null) }
     var renderedExtensionTarget by remember { mutableStateOf<DetailTarget?>(null) }
@@ -153,7 +155,7 @@ internal fun TunerApp(
         tunerState.closeDetail()
     }
 
-    // 三级独立预测返回导航层（HyperTune AppShell）。声明在 LaunchedEffect 之前供渲染保持使用。
+    // 三级独立预测返回导航层（HyperIsland AppShell）。声明在 LaunchedEffect 之前供渲染保持使用。
     val detailNavigationState = rememberPredictiveNavigationLayerState()
     val nestedNavigationState = rememberPredictiveNavigationLayerState()
     val extensionNavigationState = rememberPredictiveNavigationLayerState()
@@ -195,11 +197,11 @@ internal fun TunerApp(
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarSpace = 88.dp + navigationBarInset
 
-    // 位移百分比沿用 HyperTune 默认值（50）；本项目不涉及该项设置，故用默认值。
+    // 位移百分比沿用 HyperIsland 默认值（50）；本项目不涉及该项设置，故用默认值。
     val predictiveBackMaxTranslation = 50L
     val rootNavigationState = detailNavigationState
 
-    // 底栏下移（HyperTune AppShell 设计）：进详情页时底栏平移自身高度并淡出，
+    // 底栏下移（HyperIsland AppShell 设计）：进详情页时底栏平移自身高度并淡出，
     // 返回手势激活时提前恢复。progress 0=显示、1=完全移出。
     val bottomBarHidden = detailVisible
     val bottomBarProgress = remember { Animatable(0f) }
@@ -260,7 +262,7 @@ internal fun TunerApp(
                 showWallpaper = false,
                 shareWallpaperWithChildPages = true,
             ) {
-                // 主页背景随详情页返回手势做视差回退（HyperTune predictiveNavigationBackground）。
+                // 主页背景随详情页返回手势做视差回退（HyperIsland predictiveNavigationBackground）。
                 Box(modifier = Modifier.fillMaxSize().predictiveNavigationBackground(rootNavigationState)) {
                 CompositionLocalProvider(LocalRootBottomBarPadding provides bottomBarSpace) {
                     HorizontalPager(
@@ -299,6 +301,7 @@ internal fun TunerApp(
                                     onOpenBass = { openDetail(DetailTarget.Bass) },
                                     onOpenMbdrc = { openDetail(DetailTarget.Mbdrc) },
                                     onOpenVirtualizer = { openDetail(DetailTarget.Virtualizer) },
+                                    onOpenSpeakerCorrection = { openDetail(DetailTarget.SpeakerCorrection) },
                                 )
                                 3 -> AboutPage()
                             }
@@ -420,13 +423,17 @@ internal fun TunerApp(
                                 state = tunerState,
                                 onBack = { closeDetail() },
                             )
+                            DetailTarget.SpeakerCorrection -> SpeakerCorrectionPage(
+                                state = tunerState,
+                                onBack = { closeDetail() },
+                            )
                             else -> Unit
                         }
                     }
                 }
             }
 
-            // 底栏进详情页时下移 + 淡出（HyperTune 设计），返回手势激活时提前恢复。
+            // 底栏进详情页时下移 + 淡出（HyperIsland 设计），返回手势激活时提前恢复。
             if (bottomBarComposed) {
                 Box(
                     modifier = Modifier

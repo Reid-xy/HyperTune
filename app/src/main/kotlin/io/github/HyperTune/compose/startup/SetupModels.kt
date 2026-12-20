@@ -1,8 +1,6 @@
 package io.github.HyperTune.compose.startup
 
 internal const val DOLBY_CONFIG_PATH = "/vendor/etc/dolby/dax-default.xml"
-internal const val MODULE_CONFIG_PATH =
-    "/data/adb/modules/hypertune/system/vendor/etc/dolby/dax-default.xml"
 
 /**
  * 已知存在杜比全景声配置的完整目录（按出现频率降序）。
@@ -30,70 +28,8 @@ internal enum class SetupCheck(
     DEVICE("检测设备是否拥有杜比", "检测设备是否拥有杜比"),
     // 以下检查仍在后台执行，但不作为卡片展示给用户。
     CONFIG("检测杜比配置", "定位并校验杜比全景声配置文件", visible = false),
-    TIMESTAMP("检测模块冲突", "检测是否存在其他第三方调音", visible = false),
-    MANAGER("检测管理器", "检测设备使用的管理器", visible = false),
-    MOUNT("挂载兼容", "确认可用的配置挂载方案", visible = false),
+    TIMESTAMP("检测配置基线", "记录配置修改时间与内容摘要", visible = false),
 }
-
-internal enum class RootManager(
-    val id: String,
-    val displayName: String,
-    val packageName: String?,
-    val strategy: MountStrategy?,
-) {
-    MAGISK("magisk", "Magisk", "com.topjohnwu.magisk", MountStrategy.MAGISK_MAGIC_MOUNT),
-    KERNEL_SU("kernelsu", "KernelSU", "me.weishu.kernelsu", MountStrategy.KERNEL_SU_METAMODULE),
-    KERNEL_SU_NEXT(
-        "kernelsu_next",
-        "KernelSU Next",
-        "com.rifsxd.ksunext",
-        MountStrategy.KERNEL_SU_METAMODULE,
-    ),
-    APATCH("apatch", "APatch", "me.bmax.apatch", MountStrategy.APATCH_SYSTEMLESS),
-    UNKNOWN("unknown", "未知管理器", null, null),
-    ;
-
-    companion object {
-        fun fromId(id: String?): RootManager {
-            val normalized = id?.trim()?.lowercase() ?: return UNKNOWN
-            return entries.firstOrNull { manager ->
-                manager.id == normalized || manager.name.equals(id, ignoreCase = true)
-            } ?: UNKNOWN
-        }
-    }
-}
-
-internal enum class MountStrategy(val id: String, val displayName: String) {
-    MAGISK_MAGIC_MOUNT("magisk_magic_mount", "Magisk Magic Mount · system/vendor"),
-    KERNEL_SU_METAMODULE("kernelsu_metamodule", "KernelSU 元模块 · system/vendor"),
-    APATCH_SYSTEMLESS("apatch_systemless", "APatch systemless · 挂载元模块"),
-    ;
-
-    val moduleTargetPath: String
-        get() = MODULE_CONFIG_PATH
-
-    companion object {
-        fun fromId(id: String?): MountStrategy? = entries.firstOrNull { it.id == id }
-    }
-}
-
-internal enum class MountReadiness {
-    READY,
-    NEEDS_METAMODULE,
-    UNAVAILABLE,
-    UNKNOWN_MANAGER,
-}
-
-internal data class RootManagerProbe(
-    val manager: RootManager,
-    val version: String?,
-)
-
-internal data class MountProbe(
-    val readiness: MountReadiness,
-    val strategy: MountStrategy?,
-    val metaModuleId: String? = null,
-)
 
 internal enum class DolbyProbeState {
     OK,
@@ -295,23 +231,6 @@ internal object RootProbeParser {
         )
     }
 
-    fun parseManager(output: String): Pair<RootManagerProbe, MountProbe> {
-        val values = keyValues(output)
-        val manager = RootManager.fromId(values["MANAGER"])
-        val managerProbe = RootManagerProbe(
-            manager = manager,
-            version = values["VERSION"]?.take(100)?.takeIf(String::isNotBlank),
-        )
-        val readiness = runCatching { MountReadiness.valueOf(values["MOUNT"].orEmpty()) }
-            .getOrDefault(MountReadiness.UNAVAILABLE)
-        val metaModuleId = values["META"]?.substringAfterLast('/')?.takeIf(String::isNotBlank)
-        return managerProbe to MountProbe(
-            readiness = readiness,
-            strategy = manager.strategy,
-            metaModuleId = metaModuleId,
-        )
-    }
-
     private fun keyValues(output: String): Map<String, String> = buildMap {
         output.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
@@ -329,8 +248,6 @@ internal data class SetupReport(
     val device: DeviceIdentity,
     val config: DolbyConfigSnapshot,
     val change: ConfigChangeAssessment,
-    val manager: RootManagerProbe,
-    val mount: MountProbe,
     val configPath: String,
     /** 目录内全部 .xml 配置（含主配置）；写入时逐个处理。 */
     val configFiles: List<String> = listOf(configPath),

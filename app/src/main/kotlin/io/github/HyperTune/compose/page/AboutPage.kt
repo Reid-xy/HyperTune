@@ -59,8 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.HyperTune.BuildConfig
 import io.github.HyperTune.R
-import io.github.HyperTune.compose.backend.AppUpdateChecker
-import io.github.HyperTune.compose.backend.UpdateCheckResult
 import io.github.HyperTune.compose.component.AppActionTextButton
 import io.github.HyperTune.compose.component.AppCard
 import io.github.HyperTune.compose.component.AppDialog
@@ -74,7 +72,6 @@ import io.github.HyperTune.compose.component.SettingsActionWithArrow
 import io.github.HyperTune.compose.component.WallpaperCardHost
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -88,13 +85,11 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
-/** 最后一页：版式与动效移植自 HyperTune AboutPage（全屏 Hero + 渐隐动画背景 + 分组卡片）。 */
+/** 最后一页：版式与动效移植自 HyperIsland AboutPage（全屏 Hero + 渐隐动画背景 + 分组卡片）。 */
 @Composable
 internal fun AboutPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var checkingUpdate by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var showNoChannel by remember { mutableStateOf(false) }
     val status by produceState(initialValue = DeviceStatus(), context) {
         value = loadDeviceStatus(context)
@@ -213,32 +208,6 @@ internal fun AboutPage() {
                     }
                 }
                 item {
-                    SectionTitle("模块")
-                    AppCard(modifier = Modifier.fillMaxWidth()) {
-                        SettingsActionWithArrow(
-                            title = "检查更新",
-                            icon = MiuixIcons.Update,
-                            enabled = !checkingUpdate,
-                            onClick = {
-                                if (checkingUpdate) return@SettingsActionWithArrow
-                                scope.launch {
-                                    checkingUpdate = true
-                                    updateResult = null
-                                    updateResult = try {
-                                        AppUpdateChecker.check(BuildConfig.VERSION_NAME)
-                                    } catch (error: Exception) {
-                                        UpdateCheckResult(
-                                            "检查更新失败：${error.message ?: error.javaClass.simpleName}\n请检查网络后重试；这不是“已是最新”的提示。",
-                                        )
-                                    } finally {
-                                        checkingUpdate = false
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-                item {
                     SectionTitle("项目")
                     AppCard(modifier = Modifier.fillMaxWidth()) {
                         SettingsAction(
@@ -295,39 +264,6 @@ internal fun AboutPage() {
         }
     }
 
-    AppDialog(show = checkingUpdate, title = "检查更新") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            CircularProgressIndicator(size = 24.dp)
-            Text("正在检查更新")
-        }
-    }
-    AppDialog(
-        show = updateResult != null,
-        title = "检查更新",
-        onDismissRequest = { updateResult = null },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(
-                text = updateResult?.message.orEmpty(),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            updateResult?.releaseUrl?.let { url ->
-                AppActionTextButton(
-                    text = "查看更新",
-                    onClick = { context.openUrl(url) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            AppActionTextButton(
-                text = "关闭",
-                onClick = { updateResult = null },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
     AppDialog(
         show = showNoChannel,
         title = "讨论",
@@ -603,7 +539,7 @@ private const val BACKGROUND_SPEED = 0.12f
 private const val COLOR_INTERPOLATION_SECONDS = 12f
 private const val HERO_HEIGHT_FRACTION = 0.60f
 
-/** 蓝色系柔光色板（结构同 HyperTune，色相换为蓝白主题）。 */
+/** 蓝色系柔光色板（结构同 HyperIsland，色相换为蓝白主题）。 */
 private val LightGradientPalettes = listOf(
     listOf(Color(0.90f, 0.94f, 1f), Color(0.84f, 0.90f, 1f), Color(0.73f, 0.82f, 0.99f), Color(0.64f, 0.72f, 0.98f)),
     listOf(Color(0.58f, 0.74f, 1f), Color(0.88f, 0.93f, 1f), Color(0.74f, 0.82f, 1f), Color(0.78f, 0.86f, 0.99f)),

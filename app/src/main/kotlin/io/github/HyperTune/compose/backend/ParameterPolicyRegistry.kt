@@ -21,7 +21,7 @@ internal object ParameterPolicyRegistry {
         "advanced-headphone-virtualizer-lr-angle",
     )
     val protectedTuningValues: Set<String> = setOf(
-        "output-mode", "audio-optimizer-bands",
+        "output-mode",
         "virtual-bass-hybgains", "virtual-bass-slope-gain",
         "advanced-speaker-virtualizer-rendering-config",
     )

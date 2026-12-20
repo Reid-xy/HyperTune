@@ -61,7 +61,6 @@ import io.github.HyperTune.R
 import io.github.HyperTune.compose.backend.EqBandConfiguration
 import io.github.HyperTune.compose.backend.IeqBandConfiguration
 import io.github.HyperTune.compose.backend.IeqPresetConfiguration
-import io.github.HyperTune.compose.backend.GraphicEqualizerPresetConfiguration
 import io.github.HyperTune.compose.backend.isHiddenProfile
 import io.github.HyperTune.compose.backend.LocalTunerSession
 import io.github.HyperTune.compose.backend.ProfileConfiguration
@@ -131,7 +130,7 @@ private val BAND_FREQS = listOf(
 )
 
 /**
- * 音效页的可调参数；由 TunerSession 与真实 DAX XML 双向同步，写入后重启生效。
+ * 音效页的可调参数；由 TunerSession 与真实 DAX XML 双向同步，生效后立即实时应用。
  *
  * 所有带输入法的参数：滑动条固定在一个物理范围内，输入法可写入超出该范围的值，
  * 写入后原样保留，直到用户再次拖动滑动条才被滑动条位置覆盖。
@@ -444,8 +443,6 @@ internal class TunerState {
         private set
     var ieqNumericIds by mutableStateOf(false)
         private set
-    var geqPresets by mutableStateOf<List<GraphicEqualizerPresetConfiguration>>(emptyList())
-        private set
 
     private val speakerScenes = mutableListOf<SceneTunerState>()
     private val headphoneScenes = mutableListOf<SceneTunerState>()
@@ -502,6 +499,32 @@ internal class TunerState {
 
     private val currentTuning: TuningTunerState
         get() = if (outputMode == 0) speakerTuning else headphoneTuning
+
+    /** 当前输出端的 audio-optimizer 原始 20 段；与 IEQ 预设完全独立。 */
+    var optimizerBands: List<EqBandConfiguration>
+        get() = currentTuning.eqBands
+        set(value) { currentTuning.eqBands = value }
+
+    fun updateOptimizerBand(
+        index: Int,
+        frequency: Double? = null,
+        gainLeft: Double? = null,
+        gainRight: Double? = null,
+    ) {
+        val bands = currentTuning.eqBands.toMutableList()
+        if (index !in bands.indices) return
+        val old = bands[index]
+        bands[index] = old.copy(
+            frequency = frequency?.takeIf { it.isFinite() && it > 0.0 } ?: old.frequency,
+            gainLeft = gainLeft ?: old.gainLeft,
+            gainRight = gainRight ?: old.gainRight,
+        )
+        currentTuning.eqBands = bands
+    }
+
+    fun resetOptimizerBands() {
+        currentTuning.eqBands = currentTuning.eqBands.map { it.copy(gainLeft = 0.0, gainRight = 0.0) }
+    }
 
     // 调节器四开关（tuning 级，随外放/耳机切换）。总开关的联动封装在 TuningTunerState.setter。
     var regulatorEnable: Boolean
@@ -663,20 +686,19 @@ internal class TunerState {
 
     fun createIeqPreset(name: String, bands: List<IeqBandConfiguration>): String {
         val cleanName = name.trim().ifBlank { "自定义预设" }.take(40)
-        val id = if (ieqNumericIds) {
-            ((ieqPresets.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
-        } else {
-            var index = 1
-            var candidate: String
-            do {
-                candidate = "ieq_custom_$index"
-                index++
-            } while (ieqPresets.any { it.id == candidate })
-            candidate
+        // 预设 id 直接用名字（ieq_ 前缀），与杜比原厂 ieq_balanced 等命名风格一致；
+        // 不再写 name 属性，UI 显示名由 id 去掉 ieq_ 前缀得到。
+        // 清洗 XML 属性非法字符及空格，避免破坏文件或杜比无法识别。
+        val safeName = cleanName.replace(Regex("""[<>&"'\r\n\t ]"""), "_").trim('_').ifBlank { "自定义预设" }
+        var candidate = "ieq_$safeName"
+        var index = 2
+        while (ieqPresets.any { it.id == candidate }) {
+            candidate = "ieq_${safeName}_$index"
+            index++
         }
-        ieqPresets = ieqPresets + IeqPresetConfiguration(id, cleanName, bands)
-        ieqPreset = id
-        return id
+        ieqPresets = ieqPresets + IeqPresetConfiguration(id = candidate, name = cleanName, bands = bands)
+        ieqPreset = candidate
+        return candidate
     }
     var dialogueEnhancement: Boolean get() = currentScene.dialogueEnhancement; set(v) { currentScene.dialogueEnhancement = v }
     var vocalEnhancement: Float get() = currentScene.vocalEnhancement; set(v) { currentScene.vocalEnhancement = v }
@@ -867,7 +889,6 @@ internal class TunerState {
     fun apply(configuration: TuningConfiguration) {
         ieqPresets = configuration.ieqPresets
         ieqNumericIds = configuration.ieqNumericIds
-        geqPresets = configuration.geqPresets
         profiles = configuration.profiles.map { ProfileMeta(it.id, it.name, it.group, it.endpoints) }
         speakerScenes.clear()
         headphoneScenes.clear()
@@ -904,7 +925,7 @@ internal class TunerState {
 }
 
 /** 参数组一级页：按 DAX profile 的 group 分组展示，点卡片进入该组的详情页。 */
-/** 一级页：移植 HyperTune「应用适配」界面——外放/耳机分段 + profile 卡片列表。 */
+/** 一级页：移植 HyperIsland「应用适配」界面——外放/耳机分段 + profile 卡片列表。 */
 @Composable
 internal fun TunerPage(
     state: TunerState,
@@ -988,7 +1009,7 @@ internal fun TunerPage(
 }
 
 /**
- * 应用列表风格的卡片：100% 按 HyperTune「应用适配」页的 AppCard + BasicComponent 结构移植。
+ * 应用列表风格的卡片：100% 按 HyperIsland「应用适配」页的 AppCard + BasicComponent 结构移植。
  * 左侧 42dp 场景图标（带淡入）、标题，右侧开关（可选）+ ChevronForward 箭头。
  */
 @Composable
@@ -1859,7 +1880,7 @@ internal fun VocalReveal(visible: Boolean, content: @Composable (Float) -> Unit)
  * 齿音抑制（regulator-sibilance-suppress-enable）详情页。
  *
  * - 卡片1「齿音抑制输出端」：左 / 右 / 左环绕 / 右环绕 下拉选择，决定下面六段编辑哪个声道。
- * - 卡片2：HyperTune 岛分支同款白色圆角卡片，承载六段滑动条；
+ * - 卡片2：HyperIsland 岛分支同款白色圆角卡片，承载六段滑动条；
  *   滑动条 -50~50，输入法无限制（值原样保留，与原项目音量电平等超大原厂值同范式）。
  */
 @Composable

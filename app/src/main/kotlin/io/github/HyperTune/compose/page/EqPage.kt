@@ -262,7 +262,7 @@ private fun presetDisplayName(preset: IeqPresetConfiguration): String {
 }
 
 @Composable
-private fun EqGraph(values: List<Float>, activeBand: Int) {
+internal fun EqGraph(values: List<Float>, activeBand: Int) {
     val primary = MiuixTheme.colorScheme.primary
     val trackColor = Color(0xFFF4F5F7)
     val baselineColor = Color(0x100B68D5)

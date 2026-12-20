@@ -20,7 +20,7 @@ internal fun BackdropEffectScope.lens(
     val hasDispersion = chromaticAberration > 0f
     val scale = downscaleFactor.coerceAtLeast(1f)
     runtimeShaderEffect(
-        key = if (hasDispersion) "HyperTuneLiquidLensDispersion" else "HyperTuneLiquidLens",
+        key = if (hasDispersion) "HyperIslandLiquidLensDispersion" else "HyperIslandLiquidLens",
         shaderString = if (hasDispersion) RefractionWithDispersionShader else RefractionShader,
         uniformShaderName = "content",
     ) {

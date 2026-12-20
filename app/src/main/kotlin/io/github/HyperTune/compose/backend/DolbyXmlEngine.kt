@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.round
+import kotlin.math.roundToInt
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -23,8 +24,7 @@ internal object DolbyXmlEngine {
 
     /**
      * 首次读取用户原厂配置时的强制改写（仅此一次，结果直接写入原厂备份）：
-     * - audio-optimizer-bands：每个 band_optimizer 的全部增益属性（左右 + 环绕）写 300；
-     *   频段原本没有某个属性则保持缺失，只改存在的那些。
+     * - audio-optimizer-bands：保留原厂频段与增益，用户可在「扬声器校正」中独立调整。
      * - regulator-tuning：每个 band_regulator 的 threshold_low / threshold_high 写 0，
      *   isolated_band 写 false（关闭）。
      * 改写后的 XML 成为原厂备份，因此后续写入工作配置与「恢复原厂」都基于这份值。
@@ -33,10 +33,6 @@ internal object DolbyXmlEngine {
         val document = DolbyXmlParser.parse(xml)
         val root = document.documentElement
         require(root.tagName == "device_data") { "不是有效的 DAX device_data 配置" }
-        root.descendants("band_optimizer").forEach { band ->
-            listOf("gain_left", "gain_right", "gain_left_surround", "gain_right_surround")
-                .forEach { key -> if (band.hasAttribute(key)) band.setAttribute(key, "300") }
-        }
         root.descendants("band_regulator").forEach { band ->
             if (band.hasAttribute("threshold_low")) band.setAttribute("threshold_low", "0")
             if (band.hasAttribute("threshold_high")) band.setAttribute("threshold_high", "0")
@@ -179,8 +175,8 @@ internal object DolbyXmlEngine {
         require(xmlProfiles.isNotEmpty()) { "XML 中没有 Profile" }
 
         // IEQ 作为均衡器主数据：按配置中的预设定义更新；未编辑的预设原样保留。
-        upsertIeqPresets(document, root, configuration.ieqPresets, configuration.ieqNumericIds)
-        upsertGeqPresets(document, root, configuration.geqPresets)
+        // GEQ（图形均衡器）预设不参与写回，保持设备原厂内容不变。
+        upsertIeqPresets(document, root, configuration.ieqPresets)
 
         // 全局统一由 UI 层保证：开启时所有 profile 的对应场景写入同一套值，
         // 因此这里始终按 profile id 精确写各自的场景，无需在引擎里做外放/耳机合并。
@@ -361,10 +357,17 @@ internal object DolbyXmlEngine {
         document: Document,
         root: Element,
         presets: List<IeqPresetConfiguration>,
-        numericIds: Boolean,
     ) {
         val existing = root.children("preset").filter { it.attr("type").equals("ieq", true) }
             .associateBy { it.attr("id") }
+        // 原厂结构：IEQ preset 在前、GEQ preset 在后、profile 最后。
+        // 新建 IEQ preset 必须插到第一个 GEQ preset 之前，不能插到 profile 之前
+        // （那样会跑到 geq 后面），也不能 appendChild 到根末尾。
+        val firstGeq = root.children("preset").firstOrNull { it.attr("type").equals("geq", true) }
+        val insertAnchor = firstGeq ?: root.children("profile").firstOrNull()
+        // 新建节点先构造好、不立即插入；全部处理完再统一插入，才能在 root 层
+        // 正确补齐换行文本节点，避免多个 preset 之间变成 </preset><preset 挤一行。
+        val newPresets = mutableListOf<Element>()
         presets.forEach { preset ->
             require(preset.id.isNotBlank()) { "IEQ 预设 ID 不能为空" }
             require(preset.bands.all { it.frequency.isFinite() && it.frequency >= 0.0 && it.target.isFinite() }) {
@@ -373,58 +376,70 @@ internal object DolbyXmlEngine {
             val node = existing[preset.id] ?: document.createElement("preset").also { created ->
                 created.setAttribute("id", preset.id)
                 created.setAttribute("type", "ieq")
-                if (numericIds && preset.name.isNotBlank()) created.setAttribute("name", preset.name)
+                // 不写 name 属性：id 已含名字（ieq_告别黄昏），与原厂 preset 结构一致。
+                // preset 内部按原厂缩进搭好：<preset>\n    <data>\n      <ieq-bands>...
+                created.appendChild(document.createTextNode("\n    "))
                 val data = document.createElement("data")
-                data.appendChild(document.createElement("ieq-bands"))
+                data.appendChild(document.createTextNode("\n      "))
+                val bandsNode = document.createElement("ieq-bands")
+                data.appendChild(bandsNode)
+                data.appendChild(document.createTextNode("\n    "))
                 created.appendChild(data)
-                root.appendChild(created)
+                created.appendChild(document.createTextNode("\n  "))
+                newPresets += created
             }
             node.setAttribute("type", "ieq")
-            if (preset.name.isNotBlank()) node.setAttribute("name", preset.name)
+            // 不写 name 属性：id 已含名字，与原厂 preset 结构一致。
             val data = node.child("data") ?: document.createElement("data").also(node::appendChild)
             val bandsNode = data.child("ieq-bands") ?: document.createElement("ieq-bands").also(data::appendChild)
-            while (bandsNode.firstChild != null) bandsNode.removeChild(bandsNode.firstChild)
-            preset.bands.forEach { band ->
-                val element = document.createElement("band_ieq")
-                band.attributes.forEach { (name, value) -> element.setAttribute(name, value) }
-                element.setAttribute("frequency", number(band.frequency))
-                element.setAttribute("target", number(band.target))
-                bandsNode.appendChild(element)
+            rebuildIeqBands(document, bandsNode, preset.bands)
+        }
+        // 统一插入到锚点前。锚点前原厂已有一个 \n  文本节点，作为第一个新 preset 的前导换行；
+        // 每插入一个 preset 紧跟一个 \n  ，供下一个 preset 和锚点各自换行。
+        if (insertAnchor != null) {
+            newPresets.forEach { created ->
+                root.insertBefore(created, insertAnchor)
+                root.insertBefore(document.createTextNode("\n  "), insertAnchor)
             }
+        } else if (newPresets.isNotEmpty()) {
+            newPresets.forEach { created ->
+                root.appendChild(document.createTextNode("\n  "))
+                root.appendChild(created)
+            }
+            root.appendChild(document.createTextNode("\n  "))
         }
     }
 
-    private fun upsertGeqPresets(
+    /**
+     * 重建 IEQ 频段：保留「清空重建」以支持任意频段数量（1/5/10/50 段），
+     * 但必须还原原厂的分行缩进。DAX 侧按行解析每个 <band_ieq>，若被压成一行则参数读不到。
+     * 缩进模板从原节点自带的空白文本节点提取，提取不到时回退到原厂的 8/6 空格。
+     */
+    private fun rebuildIeqBands(
         document: Document,
-        root: Element,
-        presets: List<GraphicEqualizerPresetConfiguration>,
+        bandsNode: Element,
+        bands: List<IeqBandConfiguration>,
     ) {
-        val existing = root.children("preset").filter { it.attr("type").equals("geq", true) }
-            .associateBy { it.attr("id") }
-        presets.forEach { preset ->
-            require(preset.id.isNotBlank()) { "GEQ 预设 ID 不能为空" }
-            require(preset.bands.all { it.frequency.isFinite() && it.frequency >= 0.0 && it.gain.isFinite() }) {
-                "GEQ 预设包含无效频段"
-            }
-            val node = existing[preset.id] ?: document.createElement("preset").also { created ->
-                created.setAttribute("id", preset.id)
-                created.setAttribute("type", "geq")
-                root.appendChild(created)
-            }
-            node.setAttribute("type", "geq")
-            if (preset.name.isNotBlank()) node.setAttribute("name", preset.name)
-            val data = node.child("data") ?: document.createElement("data").also(node::appendChild)
-            val bandsNode = data.child("graphic-equalizer-bands")
-                ?: document.createElement("graphic-equalizer-bands").also(data::appendChild)
-            while (bandsNode.firstChild != null) bandsNode.removeChild(bandsNode.firstChild)
-            preset.bands.forEach { band ->
-                val element = document.createElement("band_geq")
-                band.attributes.forEach { (name, value) -> element.setAttribute(name, value) }
-                element.setAttribute("frequency", number(band.frequency))
-                element.setAttribute("gain", number(band.gain))
-                bandsNode.appendChild(element)
+        val templates = (0 until bandsNode.childNodes.length).mapNotNull { index ->
+            val node = bandsNode.childNodes.item(index)
+            if (node.nodeType == Node.TEXT_NODE && node.nodeValue?.contains('\n') == true) {
+                node.nodeValue
+            } else {
+                null
             }
         }
+        val itemIndent = templates.firstOrNull() ?: "\n        "
+        val tailIndent = templates.lastOrNull() ?: "\n      "
+        while (bandsNode.firstChild != null) bandsNode.removeChild(bandsNode.firstChild)
+        bands.forEach { band ->
+            bandsNode.appendChild(document.createTextNode(itemIndent))
+            val element = document.createElement("band_ieq")
+            band.attributes.forEach { (name, value) -> element.setAttribute(name, value) }
+            element.setAttribute("frequency", number(band.frequency))
+            element.setAttribute("target", number(band.target))
+            bandsNode.appendChild(element)
+        }
+        bandsNode.appendChild(document.createTextNode(tailIndent))
     }
 
     private fun neutralizeEndpoint(endpoint: Element) {
@@ -452,9 +467,9 @@ internal object DolbyXmlEngine {
             if (DolbyBassTuningXmlCodec.write(element, parameters)) return@forEach
             if (DolbyMbdrcXmlCodec.write(element, parameters)) return@forEach
             when (element.tagName) {
-                // 已由 IEQ preset 接管均衡器；旧 audio-optimizer 节点保留原样，避免双重 EQ。 
-                "audio-optimizer-bands" -> Unit
-                "audio-optimizer-enable" -> element.value(false)
+                // audio-optimizer 是高级「扬声器校正」，与主 IEQ 预设独立。
+                "audio-optimizer-bands" -> writeOptimizerBands(element, parameters.eqBands)
+                "audio-optimizer-enable" -> element.value(true)
                 "regulator-enable" -> element.value(regEnabled)
                 "regulator-speaker-dist-enable" -> element.value(distOn)
                 "regulator-sibilance-suppress-enable" -> element.value(sibOn)
@@ -482,6 +497,28 @@ internal object DolbyXmlEngine {
                 "advanced-speaker-virtualizer-start-bin" -> element.value(startBin)
                 in protectedTuningValues -> Unit
                 else -> neutralizeValue(element)
+            }
+        }
+    }
+
+    /**
+     * 按原厂 band_optimizer 顺序写入频率和左右声道增益。
+     * 保留频段数量及其他原厂属性；仅更新 UI 暴露的 frequency / gain 字段。
+     * XML gain 的单位为 1/17 dB，与 TuningConfigurationMapper.scaleToDb 对应。
+     */
+    private fun writeOptimizerBands(node: Element, bands: List<EqBandConfiguration>) {
+        if (bands.isEmpty()) return
+        val xmlBands = node.children("band_optimizer")
+        xmlBands.forEachIndexed { index, xmlBand ->
+            val configured = bands.getOrNull(index) ?: return@forEachIndexed
+            if (xmlBand.hasAttribute("frequency")) {
+                xmlBand.setAttribute("frequency", configured.frequency.roundToInt().toString())
+            }
+            if (xmlBand.hasAttribute("gain_left")) {
+                xmlBand.setAttribute("gain_left", (configured.gainLeft * 17.0).roundToInt().toString())
+            }
+            if (xmlBand.hasAttribute("gain_right")) {
+                xmlBand.setAttribute("gain_right", (configured.gainRight * 17.0).roundToInt().toString())
             }
         }
     }
