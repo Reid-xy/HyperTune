@@ -187,12 +187,12 @@ internal fun PageScaffold(
 
 /**
  * 全界面通用的菜单按钮：循环箭头图标，点击转一圈并展开玻璃浮层，
- * 浮层包含生效、全局杜比、预设与恢复原厂。
+ * 浮层包含写入、重启、全局杜比、预设与恢复原厂。
  */
 internal val LocalOpenPresets = staticCompositionLocalOf<() -> Unit> { {} }
 
-private enum class PendingMenuAction { APPLY, RESTORE, TOGGLE_GLOBAL_DOLBY }
-private data class MenuResult(val title: String, val message: String)
+private enum class PendingMenuAction { WRITE_REBOOT, RESTORE, TOGGLE_GLOBAL_DOLBY }
+private data class MenuResult(val title: String, val message: String, val offerReboot: Boolean = false)
 
 @Composable
 internal fun MenuAction() {
@@ -246,9 +246,20 @@ internal fun MenuAction() {
     }
 
     GlassOptionPopup(expanded = expanded, anchorBounds = bounds, anchor = anchor) {
-        GlassPopupItem(text = "生效", selected = false, onClick = {
+        GlassPopupItem(text = "写入配置", selected = false, onClick = {
             expanded.value = false
-            pending = PendingMenuAction.APPLY
+            runAction("正在写入") {
+                session.write()
+                MenuResult(
+                    "写入成功",
+                    "",
+                    offerReboot = true,
+                )
+            }
+        })
+        GlassPopupItem(text = "写入并重启", selected = false, onClick = {
+            expanded.value = false
+            pending = PendingMenuAction.WRITE_REBOOT
         })
         Row(
             modifier = Modifier
@@ -288,7 +299,7 @@ internal fun MenuAction() {
     AppDialog(
         show = pending != null,
         title = when (pending) {
-            PendingMenuAction.APPLY -> "确认是否生效"
+            PendingMenuAction.WRITE_REBOOT -> "确认是否写入并重启"
             PendingMenuAction.RESTORE -> "确认是否恢复原厂"
             PendingMenuAction.TOGGLE_GLOBAL_DOLBY ->
                 if (session.globalDolbyEnabled) "确认是否关闭全局杜比" else "确认是否开启全局杜比"
@@ -297,10 +308,18 @@ internal fun MenuAction() {
         onDismissRequest = { if (busyLabel == null) pending = null },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(
-                text = "应用后将立即生效，无需重启设备。",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            val body = when (pending) {
+                PendingMenuAction.WRITE_REBOOT -> ""
+                PendingMenuAction.RESTORE -> ""
+                PendingMenuAction.TOGGLE_GLOBAL_DOLBY -> ""
+                null -> ""
+            }
+            if (body.isNotEmpty()) {
+                Text(
+                    text = body,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -313,20 +332,25 @@ internal fun MenuAction() {
                 AppActionButton(
                     onClick = {
                         when (pending) {
-                            PendingMenuAction.APPLY -> runAction("正在生效") {
-                                session.applyNow()
-                                MenuResult("已生效", "调音参数已实时应用。")
+                            PendingMenuAction.WRITE_REBOOT -> runAction("正在写入") {
+                                session.write(rebootAfter = true)
+                                MenuResult("正在重启", "")
                             }
                             PendingMenuAction.RESTORE -> runAction("正在恢复") {
                                 session.restoreOriginal()
-                                MenuResult("恢复成功", "原厂配置已实时恢复。")
+                                MenuResult(
+                                    "恢复成功",
+                                    "",
+                                    offerReboot = true,
+                                )
                             }
                             PendingMenuAction.TOGGLE_GLOBAL_DOLBY -> runAction(if (session.globalDolbyEnabled) "正在关闭全局杜比" else "正在开启全局杜比") {
                                 val turningOn = !session.globalDolbyEnabled
                                 session.setGlobalDolby(turningOn)
                                 MenuResult(
                                     if (turningOn) "开启成功" else "关闭成功",
-                                    "已实时生效。",
+                                    "重启后生效",
+                                    offerReboot = true,
                                 )
                             }
                             null -> Unit
@@ -356,6 +380,19 @@ internal fun MenuAction() {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             result?.message?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            if (result?.offerReboot == true) {
+                AppActionTextButton(
+                    text = "立即重启",
+                    onClick = {
+                        result = null
+                        runAction("正在重启设备") {
+                            session.reboot()
+                            MenuResult("正在重启", "")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             AppActionTextButton("关闭", { result = null }, Modifier.fillMaxWidth())
         }

@@ -1,5 +1,7 @@
 package io.github.HyperTune.compose.startup
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +71,17 @@ private data class CheckPresentation(
 private data class SetupFailure(
     val title: String,
     val message: String,
+    val action: FailureAction? = null,
 )
+
+/** 失败页上的可选跳转动作，例如引导用户下载元模块。 */
+private data class FailureAction(
+    val label: String,
+    val url: String,
+)
+
+/** NoMount 元模块发布页：KernelSU / APatch 需要它来挂载模块。 */
+private const val NOMOUNT_RELEASE_URL = "https://github.com/maxsteeel/nomount/releases"
 
 @Composable
 internal fun StartupGate(
@@ -89,14 +101,15 @@ internal fun StartupGate(
     var presentations by remember {
         mutableStateOf(initialPresentations())
     }
+    val managerIntent = remember(inspector) { inspector.rootManagerLaunchIntent() }
 
     fun update(check: SetupCheck, state: PresentationState, detail: String) {
         presentations = presentations + (check to CheckPresentation(state, detail))
     }
 
-    fun stop(check: SetupCheck, title: String, message: String) {
+    fun stop(check: SetupCheck, title: String, message: String, action: FailureAction? = null) {
         update(check, PresentationState.FAILED, message)
-        failure = SetupFailure(title, message)
+        failure = SetupFailure(title, message, action)
     }
 
     fun startChecks() {
@@ -160,7 +173,46 @@ internal fun StartupGate(
                     changeDetail,
                 )
 
-                val result = SetupReport(device, snapshot, assessment, configPath, configFiles)
+                // 模块挂载：Magisk 系（含 Alpha / Delta）直接创建标准模块即可；
+                // KernelSU / APatch 依赖元模块挂载，未安装时阻断并引导用户下载。
+                currentCheck = SetupCheck.MANAGER
+                update(SetupCheck.MANAGER, PresentationState.RUNNING, "正在识别 Root 管理器")
+                val (manager, mount) = inspector.inspectRootEnvironment()
+                if (manager.manager == RootManager.UNKNOWN) {
+                    stop(
+                        SetupCheck.MANAGER,
+                        "无法识别 Root 管理器",
+                        "请使用 Magisk（含 Alpha / Delta）、KernelSU / Next 或 APatch，并确认 Root 授权已生效后重试。",
+                    )
+                    return@launch
+                }
+                update(SetupCheck.MANAGER, PresentationState.PASSED, managerDisplay(manager))
+
+                currentCheck = SetupCheck.MOUNT
+                val isMagiskFamily = manager.manager == RootManager.MAGISK
+                if (isMagiskFamily) {
+                    update(SetupCheck.MOUNT, PresentationState.PASSED, "标准模块挂载")
+                } else {
+                    when (mount.readiness) {
+                        MountReadiness.READY -> update(
+                            SetupCheck.MOUNT,
+                            PresentationState.PASSED,
+                            "元模块已就绪 · ${mountDisplay(mount)}",
+                        )
+                        else -> {
+                            stop(
+                                SetupCheck.MOUNT,
+                                "需要安装元模块",
+                                "${manager.manager.displayName} 需要元模块才能挂载 HyperTune 配置。" +
+                                    "下载 NoMount 元模块并在管理器中刷入、重启后重新检查。",
+                                FailureAction("下载 NoMount 元模块", NOMOUNT_RELEASE_URL),
+                            )
+                            return@launch
+                        }
+                    }
+                }
+
+                val result = SetupReport(device, snapshot, assessment, manager, mount, configPath, configFiles)
                 report = result
                 if (reviewMode) {
                     store.markCompleted(result)
@@ -206,6 +258,26 @@ internal fun StartupGate(
                         failure = failure,
                         presentations = presentations,
                         onStart = ::startChecks,
+                        onOpenManager = managerIntent?.let { intent ->
+                            {
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    failure = SetupFailure(
+                                        "无法打开 Root 管理器",
+                                        "请手动打开 Root 管理器，检查 HyperTune 的授权与模块设置后重试。",
+                                    )
+                                }
+                            }
+                        },
+                        onOpenAction = { url ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }.onFailure {
+                                failure = SetupFailure(
+                                    "无法打开下载页",
+                                    "请手动打开浏览器访问：$url",
+                                )
+                            }
+                        },
                         onExit = onExit,
                     )
                     SetupScreen.SUCCESS -> report?.let { result ->
@@ -268,6 +340,8 @@ private fun ColumnScope.ChecksContent(
     failure: SetupFailure?,
     presentations: Map<SetupCheck, CheckPresentation>,
     onStart: () -> Unit,
+    onOpenManager: (() -> Unit)?,
+    onOpenAction: (String) -> Unit,
     onExit: () -> Unit,
 ) {
     Text(
@@ -293,6 +367,16 @@ private fun ColumnScope.ChecksContent(
             onClick = onStart,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
+        if (failure != null && onOpenManager != null) {
+            AppActionTextButton("打开 Root 管理器", onOpenManager, Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+        failure?.action?.let { action ->
+            PrimaryButton(
+                text = action.label,
+                onClick = { onOpenAction(action.url) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
     }
     AppActionTextButton(
         text = if (checking) "取消并退出" else "退出应用",
@@ -359,6 +443,16 @@ private fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
     ) {
         Text(text)
     }
+}
+
+private fun managerDisplay(manager: RootManagerProbe): String = buildString {
+    append(manager.manager.displayName)
+    manager.version?.let { append(" · ").append(it) }
+}
+
+private fun mountDisplay(mount: MountProbe): String = buildString {
+    append(mount.strategy?.displayName ?: "未确认")
+    mount.metaModuleId?.let { append(" · ").append(it) }
 }
 
 private fun dolbyFailureMessage(probe: DolbyConfigProbe): String = when (probe.state) {

@@ -40,7 +40,7 @@ private val virtualizerAngleInput = 0f..360f
  * 高级页：位于「音效」与「关于」之间。
  *
  * - 顶部外放/耳机分段：与音效页完全相同的 PageTabRow（复制而来，共用同一 state.outputMode）。
- * - 调节器入口：HyperIsland 设置页「岛分支」同款 SettingsActionWithArrow 卡片，点击进入调节器详情页。
+ * - 调节器入口：HyperTune 设置页「岛分支」同款 SettingsActionWithArrow 卡片，点击进入调节器详情页。
  */
 @Composable
 internal fun AdvancedPage(
@@ -49,7 +49,6 @@ internal fun AdvancedPage(
     onOpenBass: () -> Unit,
     onOpenMbdrc: () -> Unit,
     onOpenVirtualizer: () -> Unit,
-    onOpenSpeakerCorrection: () -> Unit,
 ) {
     val hasSpeaker = state.hasEndpoint("speaker")
     val hasHeadphone = state.hasEndpoint("headphone")
@@ -88,17 +87,6 @@ internal fun AdvancedPage(
             )
         },
     ) {
-        if (state.optimizerBands.isNotEmpty()) item {
-            SectionTitle("设备校正")
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(
-                    title = "扬声器校正",
-                    icon = MiuixIcons.Tune,
-                    summary = "${if (state.outputMode == 0) "外放" else "耳机"} · ${state.optimizerBands.size} 段频率校正",
-                    onClick = onOpenSpeakerCorrection,
-                )
-            }
-        }
         if (hasRegulator || hasBassEnhancer || hasVirtualBass || hasMbdrc || hasVirtualizer) item {
             SectionTitle("音效增强")
             AppCard(modifier = Modifier.fillMaxWidth()) {

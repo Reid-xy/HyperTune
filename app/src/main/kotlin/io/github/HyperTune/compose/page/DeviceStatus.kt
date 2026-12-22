@@ -13,6 +13,7 @@ internal data class DeviceStatus(
     val androidVersion: String = "—",
     val osVersion: String = "—",
     val rootGranted: Boolean = false,
+    val rootManager: String = "—",
     val dolbyConfigFound: Boolean = false,
     val dolbyMounted: Boolean = false,
     val isXiaomi: Boolean = false,
@@ -27,6 +28,13 @@ private fun prop(key: String): String? = runCatching {
     process.waitFor()
     text.ifBlank { null }
 }.getOrNull()
+
+private val ROOT_MANAGERS = listOf(
+    "com.topjohnwu.magisk" to "Magisk",
+    "me.weishu.kernelsu" to "KernelSU",
+    "com.rifsxd.ksunext" to "KernelSU Next",
+    "me.bmax.apatch" to "APatch",
+)
 
 private val SU_PATHS = listOf(
     "/system/bin/su",
@@ -64,9 +72,15 @@ internal suspend fun loadDeviceStatus(context: Context): DeviceStatus = withCont
         osIncremental
     }
 
-    val suFound = SU_PATHS.any { File(it).exists() } ||
+    val suFound = ROOT_MANAGERS.any { (pkg, _) -> isInstalled(context, pkg) } ||
+        SU_PATHS.any { File(it).exists() } ||
         runCatching { File("/system/bin/which").exists() && File("/system/xbin/daemonsu").exists() }
             .getOrDefault(false)
+
+    val manager = ROOT_MANAGERS.firstNotNullOfOrNull { (pkg, name) ->
+        val version = versionName(context, pkg)
+        if (version != null) "$name $version" else null
+    } ?: if (suFound) "未知管理器" else "未检测到"
 
     val dolbyConfigFound = DOLBY_PATHS.any { File(it).exists() }
     val dolbyMounted = dolbyConfigFound ||
@@ -87,8 +101,18 @@ internal suspend fun loadDeviceStatus(context: Context): DeviceStatus = withCont
         androidVersion = Build.VERSION.RELEASE,
         osVersion = osVersion,
         rootGranted = suFound,
+        rootManager = manager,
         dolbyConfigFound = dolbyConfigFound,
         dolbyMounted = dolbyMounted,
         isXiaomi = isXiaomi,
     )
 }
+
+private fun isInstalled(context: Context, pkg: String): Boolean = runCatching {
+    context.packageManager.getPackageInfo(pkg, 0)
+    true
+}.getOrDefault(false)
+
+private fun versionName(context: Context, pkg: String): String? = runCatching {
+    context.packageManager.getPackageInfo(pkg, 0).versionName
+}.getOrNull()

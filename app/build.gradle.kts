@@ -15,8 +15,8 @@ android {
         applicationId = "com.hypertune.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 30
-        versionName = "26.12.9"
+        versionCode = 29
+        versionName = "26.12.8"
     }
 
     buildFeatures {

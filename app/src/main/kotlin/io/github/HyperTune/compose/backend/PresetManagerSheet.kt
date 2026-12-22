@@ -224,7 +224,7 @@ internal fun PresetManagerSheet(session: TunerSession, onDismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(preset?.metadata?.name.orEmpty(), fontSize = 17.sp)
             Text("${preset?.metadata?.description.orEmpty()}\n作者：${preset?.metadata?.author.orEmpty()}\n支持设备：${preset?.metadata?.supportedDevices?.joinToString("、").orEmpty()}", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp)
-            Text("当前设备：${android.os.Build.MODEL}。请先确认它属于上方支持设备范围。应用后会替换主 DAX XML，并立即生效。", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+            Text("当前设备：${android.os.Build.MODEL}。请先确认它属于上方支持设备范围。应用后会替换主 DAX XML，重启后生效。", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppActionTextButton("取消", onClick = { showApplyConfirm = null }, modifier = Modifier.weight(1f))
                 AppActionButton(onClick = {
@@ -237,7 +237,7 @@ internal fun PresetManagerSheet(session: TunerSession, onDismiss: () -> Unit) {
                             session.applyPresetXml(xml)
                         }
                         busy = false
-                        message = result.fold({ "预设已应用，已实时生效" }, { "应用失败：${it.message}" })
+                        message = result.fold({ "预设已应用，重启后生效" }, { "应用失败：${it.message}" })
                     }
                 }, modifier = Modifier.weight(1f)) { Text("应用") }
             }

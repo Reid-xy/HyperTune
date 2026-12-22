@@ -34,6 +34,18 @@ internal object TuningConfigurationMapper {
         val ieqNumericIds = root.children("preset").any {
             it.attr("type").equals("ieq", ignoreCase = true) && it.attr("id").toIntOrNull() != null
         } || root.descendants("include").any { it.hasAttribute("ieq_preset") }
+        val geqPresets = root.children("preset")
+            .filter { it.attr("type").equals("geq", ignoreCase = true) }
+            .mapNotNull { preset ->
+                val id = preset.attr("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val bands = preset.child("data")?.child("graphic-equalizer-bands")?.children("band_geq").orEmpty()
+                    .map { band ->
+                        GraphicEqualizerBandConfiguration(
+                            band.numberAttr("frequency"), band.numberAttr("gain"), band.attributesMap(),
+                        )
+                    }
+                GraphicEqualizerPresetConfiguration(id, preset.attr("name"), bands)
+            }
         val profiles = xmlProfiles.map { profile ->
             val data = profile.child("data")
             val endpointNodes = data?.children("endpoint_type").orEmpty()
@@ -63,6 +75,7 @@ internal object TuningConfigurationMapper {
             headphoneTuning = readTuning(headphoneTuning?.child("data")),
             ieqPresets = ieqPresets,
             ieqNumericIds = ieqNumericIds,
+            geqPresets = geqPresets,
         )
     }
 
